@@ -8,6 +8,22 @@ export * from "./providers.js";
 export type * from "./execution-contract.js";
 export type { ObservationSink } from "./observation.js";
 export { validateObservationBundle } from "./integration-contract.js";
+export {
+  parseExternalHarnessTarget,
+  parseCapabilityDeclaration,
+  parseDispatchRequest,
+  externalHarnessCapabilitySchema,
+  externalHarnessKinds,
+} from "./external-harness-contract.js";
+export type {
+  ExternalHarnessTarget,
+  ExternalHarnessCapabilities,
+  ExternalHarnessCapabilityDeclaration,
+  ExternalHarnessDispatchRequest,
+  ExternalHarnessKind,
+  ExternalHarnessParseResult,
+  DispatchReceiptState,
+} from "./external-harness-contract.js";
 export { observationContractRevision } from "./execution-contract.js";
 export * from "./persona-provider.js";
 export { readPersonaSubstrateOcel, type PersonaSubstrateOcelRead } from "./persona-substrate-input.js";
