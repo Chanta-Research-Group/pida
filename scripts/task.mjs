@@ -17,11 +17,14 @@ if (task === "build") rmSync(new URL("../dist/", import.meta.url), { recursive: 
 run([tsc, "-p", "tsconfig.json", ...(task === "check" ? ["--noEmit"] : [])]);
 if (task === "test") {
   // This file starts and restarts several real child processes.
-  const collaborationPolicy = "collaboration-policy-client.test.mjs";
+  const slowTests = new Set([
+    "collaboration-policy-client.test.mjs",
+    "repository-profile.test.mjs",
+  ]);
   const tests = readdirSync("test")
-    .filter((f) => f.endsWith(".test.mjs") && f !== collaborationPolicy)
+    .filter((f) => f.endsWith(".test.mjs") && !slowTests.has(f))
     .map((f) => `test/${f}`);
   run(["--test", "--test-timeout=20000", ...tests]);
-  run(["--test", "--test-timeout=60000", `test/${collaborationPolicy}`]);
+  run(["--test", "--test-timeout=60000", ...[...slowTests].map((f) => `test/${f}`)]);
 } else if (task === "pida") run(["dist/cli.js", ...args]);
 else if (!["build", "check"].includes(task)) throw new Error("Unknown task");
