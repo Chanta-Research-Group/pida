@@ -45,7 +45,7 @@ Prompt delivery is receipt-based:
 3. Receipt states include `queued`, `delivered`, `unknown`, and stable error codes such as `DISPATCH_EXPIRED` and `DISPATCH_DIGEST_MISMATCH`.
 4. A timeout or `unknown` outcome never proves that nothing was written; read agent state before retrying the same prompt.
 
-`parseDispatchRequest` checks structure, identifier patterns, digest form, and that `expires_at` is a future UTC timestamp with `Z`.
+`parseDispatchRequest` checks structure, identifier patterns, digest form, and `expires_at` per [validators/EXTERNAL-HARNESS.md](validators/EXTERNAL-HARNESS.md).
 
 ## What pida claims and does not claim
 

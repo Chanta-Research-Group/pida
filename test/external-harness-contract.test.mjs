@@ -48,6 +48,11 @@ test("parseExternalHarnessTarget rejects invalid supervisor_id", () => {
   );
 });
 
+test("parseExternalHarnessTarget rejects a target without supervisor_id on the wire", () => {
+  const { supervisor_id: _, ...noSupervisor } = validTarget;
+  assert.equal(parseExternalHarnessTarget(noSupervisor).code, "EXTERNAL_HARNESS_TARGET_INVALID");
+});
+
 test("parseExternalHarnessTarget rejects invalid agent_id", () => {
   assert.equal(
     parseExternalHarnessTarget({ ...validTarget, agent_id: "" }).code,
@@ -118,4 +123,28 @@ test("parseDispatchRequest accepts a valid dispatch receipt request", () => {
   const result = parseDispatchRequest(validDispatch);
   assert.equal(result.ok, true);
   assert.deepEqual(result.value, validDispatch);
+});
+
+const beforeFeb2027 = Date.parse("2026-12-01T00:00:00Z");
+
+test("parseDispatchRequest rejects impossible calendar dates without normalizing expiry", () => {
+  const impossible = { ...validDispatch, expires_at: "2027-02-30T00:00:00Z" };
+  assert.equal(parseDispatchRequest(impossible, beforeFeb2027).code, "EXPIRES_AT_INVALID");
+});
+
+test("parseDispatchRequest rejects fractional UTC seconds on expires_at", () => {
+  assert.equal(
+    parseDispatchRequest(
+      { ...validDispatch, expires_at: "2027-01-01T00:00:00.5Z" },
+      beforeFeb2027,
+    ).code,
+    "EXPIRES_AT_INVALID",
+  );
+  assert.equal(
+    parseDispatchRequest(
+      { ...validDispatch, expires_at: "2027-01-01T00:00:00.000Z" },
+      beforeFeb2027,
+    ).code,
+    "EXPIRES_AT_INVALID",
+  );
 });

@@ -55,7 +55,32 @@ const ORG_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PAYLOAD_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const KIND_SET = new Set<string>(externalHarnessKinds);
-const ISO_UTC_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const ISO_UTC_SECONDS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
+
+function parseExpiresAtUtcSeconds(input: string): ExternalHarnessParseResult<number> {
+  const match = ISO_UTC_SECONDS.exec(input);
+  if (!match) return fail("EXPIRES_AT_INVALID");
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (!Number.isFinite(ms)) return fail("EXPIRES_AT_INVALID");
+  const instant = new Date(ms);
+  if (
+    instant.getUTCFullYear() !== year
+    || instant.getUTCMonth() !== month - 1
+    || instant.getUTCDate() !== day
+    || instant.getUTCHours() !== hour
+    || instant.getUTCMinutes() !== minute
+    || instant.getUTCSeconds() !== second
+  ) {
+    return fail("EXPIRES_AT_INVALID");
+  }
+  return { ok: true, value: ms };
+}
 
 const closed = (value: unknown, keys: string[]): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value)
@@ -124,10 +149,10 @@ export function parseDispatchRequest(input: unknown, nowMs: number = Date.now())
   const target = parseExternalHarnessTarget(record.target);
   if (!target.ok) return target;
   if (typeof record.payload_digest !== "string" || !PAYLOAD_DIGEST.test(record.payload_digest)) return fail("PAYLOAD_DIGEST_INVALID");
-  if (typeof record.expires_at !== "string" || !ISO_UTC_Z.test(record.expires_at) || !Number.isFinite(Date.parse(record.expires_at))) {
-    return fail("EXPIRES_AT_INVALID");
-  }
-  if (Date.parse(record.expires_at) <= nowMs) return fail("DISPATCH_EXPIRED");
+  if (typeof record.expires_at !== "string") return fail("EXPIRES_AT_INVALID");
+  const expiresAt = parseExpiresAtUtcSeconds(record.expires_at);
+  if (!expiresAt.ok) return expiresAt;
+  if (expiresAt.value <= nowMs) return fail("DISPATCH_EXPIRED");
   return {
     ok: true,
     value: {
