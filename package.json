@@ -63,6 +63,7 @@
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "scripts/task.mjs",
+    "docs/ANALYSIS-DELEGATION.md",
     "packs",
     "scripts/pix-worker.py",
     "fixtures/execution-policy/profiles-v1.json",
