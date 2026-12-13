@@ -24,31 +24,32 @@ import { savePrivate } from "./private-state.js";
 
 const help = `Pida — reusable local agent workspace
 
-  pida init [directory]                 Create config, private .env and sample tool
-  pida setup [directory] [--no-open]    Initialize and open easy model setup
-  pida configure [directory]            Open easy model setup (--terminal for advanced wizard)
-  pida start [directory] [--open]        Serve web UI and API; save conversations
-  pida tui [directory]                  Multi-agent tabs and split terminal UI
-  pida tui [directory] --main [--session ID | --new]  Main-workspace single-session UI
-  pida open [directory]                 Open the UI with local authentication
-  pida token [directory]                Explicitly print the local UI token
-  pida programs scan ROOT              Discover declared repository programs without execution
-  pida programs draft ROOT ID [dir]    Write a callable proxy contract for a discovered candidate
-  pida programs enable ROOT FILE [dir] Pin a host-trusted program and grant its tool permission
-  pida programs disable ID [dir]       Disable a registered proxy (restart required)
-  pida tools [directory]                List tool files without importing them
-  pida tools enable FILE [directory]    Approve a module; restart to load
-  pida tools disable FILE [directory]   Disable a module; restart to unload
-  pida doctor [directory]               Validate config, credentials and module paths
-  pida runs SESSION [directory]         List captured run/operation IDs from a running server
-  pida export SESSION RUN [directory] [--ocel|--jsonl]  Export OCEL 2.0, bundle or JSONL
-  pida recovery SESSION [dir]          Inspect main-session unknown effects
-  pida recovery resolve SESSION EFFECT applied|not_applied [dir]
-                                      Record an inspected effect outcome; never replay it
-  pida unlock [directory]               Clear a lock only if its local process is gone
-  pida browser enable [directory]       Probe Chromium, then enable isolated UI checks
-  pida project enable ROOT [directory] [--trusted-host]  Enable Pi project tools; flag also enables host shell
-  pida project disable [directory]      Disable project tools (restart required)
+  pida help                                               Show this guide (--help or -h)
+  pida terminal list [--json]                             List native programs without starting them
+  pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
+  pida init [directory]                                   Create config, private .env and sample tool
+  pida setup [directory] [--no-open]                      Initialize and open easy model setup
+  pida configure [directory] [--terminal | --no-open]     Configure the model provider
+  pida start [directory] [--open]                         Serve web UI and API with saved conversations
+  pida tui [directory] [--main] [--session ID | --new]    Open multi-agent or main workspace UI
+  pida open [directory]                                   Open the UI with local authentication
+  pida token [directory]                                  Explicitly print the local UI token
+  pida programs scan ROOT                                 Discover declared repository programs without execution
+  pida programs draft ROOT ID [directory]                 Write a callable proxy contract for a discovered candidate
+  pida programs enable ROOT FILE [directory]              Pin a host-trusted program and grant its tool permission
+  pida programs disable ID [directory]                    Disable a registered proxy (restart required)
+  pida tools [directory]                                  List tool files without importing them
+  pida tools enable FILE [directory]                      Approve a module (restart to load)
+  pida tools disable FILE [directory]                     Disable a module (restart to unload)
+  pida doctor [directory]                                 Validate config, credentials and module paths
+  pida runs SESSION [directory]                           List captured run/operation IDs from a running server
+  pida export SESSION RUN [directory] [--ocel | --jsonl]  Export OCEL 2.0, bundle or JSONL
+  pida recovery SESSION [directory]                       Inspect main-session unknown effects
+  pida recovery resolve SESSION EFFECT <applied|not_applied> [directory]  Record an inspected effect outcome
+  pida unlock [directory]                                 Clear a lock only if its local process is gone
+  pida browser enable [directory]                         Probe Chromium, then enable isolated UI checks
+  pida project enable ROOT [directory] [--trusted-host]   Enable Pi project tools (flag enables host shell)
+  pida project disable [directory]                        Disable project tools (restart required)
 
 Default directory: current working directory. Requires Node 22.19+.
 The default mock demonstrates LOT-001/LOT-002; it is not a language model.
@@ -254,6 +255,30 @@ async function main() {
   }
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
+    case "terminal": {
+      const { listCodingTerminals, terminalExecutable } = await import("./terminal-catalog.js");
+      if (args[0] === "list") {
+        if (args.length > 2 || (args.length === 2 && args[1] !== "--json"))
+          throw Error("Use pida terminal list [--json]");
+        const terminals = listCodingTerminals();
+        if (args[1] === "--json") console.log(JSON.stringify({ version: 1, terminals }));
+        else for (const item of terminals) console.log(item.command.padEnd(12), item.available ? "found" : "missing");
+        return;
+      }
+      const [name, cwd = "."] = args;
+      if (!name || !["opencode","codex","claude","grok","dsh"].includes(name) || args.length > 2)
+        throw Error("Use pida terminal <opencode|codex|claude|grok|dsh> [directory]");
+      if (!stdin.isTTY || !stdout.isTTY) throw Error("An interactive terminal is required");
+      // Operator command only. The native UI owns this terminal and its own credentials.
+      const child = spawn(terminalExecutable(name), [], { cwd: resolve(cwd), stdio: "inherit", shell: false });
+      const forwardInterrupt = () => { /* foreground process group receives Ctrl+C */ };
+      process.on("SIGINT", forwardInterrupt);
+      try {
+        const [code, signal] = await once(child, "close");
+        process.exitCode = code ?? (signal === "SIGINT" ? 130 : 1);
+      } finally { process.off("SIGINT", forwardInterrupt); }
+      return;
+    }
     case "tui": {
       let selected = ".", sessionId: string | undefined, newSession = false, directorySeen = false, main = false;
       for (let i = 0; i < args.length; i++) {
@@ -302,7 +327,7 @@ async function main() {
       return;
     }
     case "browser": {
-      if (args[0] !== "enable") throw new Error("Use pida browser enable [workspace-directory].");
+      if (args[0] !== "enable") throw new Error("Use pida browser enable [directory].");
       const selected = resolve(args[1] ?? "."), config = readConfig(selected);
       const browserExecutable = workspaceEnvironment(selected).PIDA_BROWSER_EXECUTABLE;
       if (browserExecutable) process.env.PIDA_BROWSER_EXECUTABLE = browserExecutable;
@@ -317,7 +342,7 @@ async function main() {
     }
     case "project": {
       const enable = args[0] === "enable";
-      if (!enable && args[0] !== "disable") throw new Error("Use pida project enable ROOT [workspace] [--trusted-host], or pida project disable [workspace].");
+      if (!enable && args[0] !== "disable") throw new Error("Use pida project enable ROOT [directory] [--trusted-host], or pida project disable [directory].");
       if (enable && (!args[1] || args[1].startsWith("--"))) throw new Error("Supply the project root directory.");
       const candidate = args[enable ? 2 : 1];
       const selected = resolve(candidate && !candidate.startsWith("--") ? candidate : "."), config = readConfig(selected);
@@ -425,7 +450,7 @@ async function main() {
         item.enabled = false; config.permissions = config.permissions.filter(permission => permission !== `program:${id}`);
         savePrivate(join(selected, "pida.config.json"), config); console.log("Program proxy disabled. Restart Pida."); return;
       }
-      throw new Error("Use programs scan ROOT, draft ROOT ID [workspace], enable ROOT MANIFEST [workspace], or disable ID [workspace].");
+      throw new Error("Use programs scan ROOT, draft ROOT ID [directory], enable ROOT MANIFEST [directory], or disable ID [directory].");
     }
     case "unlock":
       unlockWorkspaceState(join(directory, readConfig(directory).stateDir));

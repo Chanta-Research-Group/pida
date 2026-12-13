@@ -87,4 +87,64 @@ under the new binding. Do not automatically resubmit such requests.
 For future transports, negotiate capabilities at connection time (for example
 ACP session loading). Intersect them with explicit host policy and verified
 adapter behavior. Keep edit, command execution, cancellation and verification
-as separate capabilities. This implementation uses the OpenCode CLI only.
+as separate capabilities. The adapters below use native, noninteractive CLIs.
+
+## Host-approved adapter selection
+
+The foreground command in [the CLI reference](COMMANDS.md) hands the current
+terminal to a human operator. It does not create a delegation, capture keystrokes,
+parse screen output or answer approval prompts. The SDK path below uses a separate
+private CLI home and isolated checkout per approved profile. Do not open a managed
+session interactively during a delegation.
+
+| adapterId | SDK factory | Native program | Analysis transport |
+| --- | --- | --- | --- |
+| opencode | openCodeAnalysis | opencode | run, JSON events, plan |
+| codex | codexAnalysis | codex | exec, read-only sandbox, JSON events |
+| claude-code | claudeCodeAnalysis | claude | print, plan, JSON result |
+| grok-build | grokBuildAnalysis | grok | single turn, plan requested, JSON result |
+| deepseek-harness | deepSeekHarnessAnalysis | dsh | headless, read-only preset, JSON events |
+
+```js
+import {
+  createAnalysisDelegation, openCodeAnalysis, codexAnalysis,
+  claudeCodeAnalysis, grokBuildAnalysis, deepSeekHarnessAnalysis
+} from "pida-core";
+
+export function buildReviewTool(host) {
+  return createAnalysisDelegation({
+    directory: host.privateLedger, workspaceId: host.workspaceId,
+    agentId: host.assignedAgentId, targetRef: "source",
+    adapter: openCodeAnalysis(host.profiles.opencode),
+    alternatives: [
+      codexAnalysis(host.profiles.codex),
+      claudeCodeAnalysis(host.profiles.claude),
+      grokBuildAnalysis(host.profiles.grok),
+      deepSeekHarnessAnalysis(host.profiles.dsh)
+    ],
+    authorize(ctx, adapterId) {
+      return host.resolveAnalysisGrant(ctx.principal.id, ctx.sessionId, ctx.taskId, adapterId);
+    }
+  });
+}
+```
+
+Each profile supplies the absolute executable, checkout, restricted env and
+isolatedHost acknowledgement shown above. Include only provisioned adapters.
+The host must enforce read-only access and network policy independently of CLI
+flags. CLI versions may change permission defaults or load local configuration.
+Never forward the parent environment or give the model access to these profiles.
+
+```json
+{"capability":"code.analyze","mode":"new","targetRef":"source","adapterId":"grok-build","instruction":"Find the parser tests."}
+```
+
+Omitting adapterId selects the primary adapter. For a follow-up send the same
+adapterId and the previous resumeRef. Each separate review needs a fresh host
+request ID. A missing or denied adapter fails without routing the task elsewhere.
+A successful CLI response remains pending independent verification.
+
+After building, set the absolute executable paths in CODEX_TEST_BIN, CLAUDE_TEST_BIN,
+GROK_TEST_BIN and DSH_TEST_BIN, then run `node --test scripts/check-coding-analysis.mjs`.
+Unset entries skip. The fixture uses disposable homes and synthetic loopback responses.
+Codex requires a host that permits its read-only sandbox to initialize.
