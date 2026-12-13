@@ -77,3 +77,25 @@ else if(task!=='partial')event('step_finish',{reason:'stop'},task==='mixed'?'oth
   await assert.rejects(openCodeAnalysis({...opts,timeoutMs:50}).analyze("wait",ctx.signal),/INCOMPLETE/);
   await assert.rejects(adapter.analyze("wait",AbortSignal.timeout(50)),/INCOMPLETE/);
 });
+
+test("resume binds the caller and target, advances once and replays after restart",async t=>{
+  const o=setup(t), calls=[];
+  o.adapter.binding="profile";
+  o.adapter.turn=async(_,signal,id)=>{calls.push(id);return {report:"ok",sessionId:"ses_private"}};
+  const run=(requestId,input,opts={},context=ctx,revision="rev")=>createAnalysisDelegation({
+    ...o,authorize:()=>({requestId,revision}),...opts}).execute(input,context);
+  const first=await run("first",args);
+  assert.ok(!JSON.stringify(first).includes("ses_private"));
+  const next={...args,mode:"resume",resumeRef:first.resumeRef};
+  for(const change of [{agentId:"other"},{workspaceId:"other"},{adapter:{...o.adapter,binding:"other"}}])
+    await assert.rejects(run("next",next,change),/RESUME/);
+  await assert.rejects(run("next",next,{},ctx,"changed"),/RESUME/);
+  await assert.rejects(run("next",next,{}, {...ctx,sessionId:"other"}),/RESUME/);
+  await assert.rejects(run("next",next,{}, {...ctx,principal:{...ctx.principal,id:"other"}}),/RESUME/);
+  const second=await run("next",next);
+  assert.deepEqual(await run("next",next),second);
+  await assert.rejects(run("fork",next),/UNKNOWN/);
+  assert.deepEqual(calls,[undefined,"ses_private"]);
+  o.adapter.turn=async()=>({report:"wrong",sessionId:"other"});
+  await assert.rejects(run("third",{...next,resumeRef:second.resumeRef}),/UNKNOWN/);
+});

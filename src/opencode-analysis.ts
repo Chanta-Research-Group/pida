@@ -1,3 +1,4 @@
+import { canonical, sha256 } from "./private-state.js";
 import { spawn } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -16,11 +17,13 @@ export function openCodeAnalysis(options: {
   const bin = realpathSync(executable), cwd = realpathSync(checkout), env = { ...options.env };
   return {
     id: "opencode",
-    analyze(instruction, signal) {
+    binding: sha256(canonical({ bin, cwd, env })),
+    async analyze(instruction, signal) { return (await this.turn!(instruction, signal)).report; },
+    turn(instruction, signal, previous) {
       signal.throwIfAborted();
-      return new Promise<string>((resolve,reject) => {
+      return new Promise<{report:string; sessionId:string}>((resolve,reject) => {
         const grouped = process.platform !== "win32";
-        const child = spawn(bin, ["run", "--format", "json", "--agent", "plan"], {
+        const child = spawn(bin, ["run", "--format", "json", "--agent", "plan", ...(previous ? ["--session", previous] : [])], {
           cwd, env, shell: false, detached: grouped, windowsHide: true, stdio: "pipe",
         });
         const chunks: Buffer[] = [];
@@ -53,7 +56,9 @@ export function openCodeAnalysis(options: {
           if (failed) return;
           try {
             if (code !== 0) throw Error();
-            resolve(parseReport(Buffer.concat(chunks).toString("utf8")));
+            const result = parseReport(Buffer.concat(chunks).toString("utf8"));
+            if (previous && previous !== result.sessionId) throw Error();
+            resolve(result);
           } catch { reject(Error("OPENCODE_INCOMPLETE")); }
         });
         if (signal.aborted) stop();
@@ -63,7 +68,7 @@ export function openCodeAnalysis(options: {
   };
 }
 
-function parseReport(raw: string): string {
+function parseReport(raw: string) {
   let session: string | undefined, text = "", complete = false, active = false;
   for (const line of raw.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -78,6 +83,6 @@ function parseReport(raw: string): string {
       active = false;
     }
   }
-  if (!complete || !text.trim() || text.length > 12000) throw Error();
-  return text;
+  if (!session || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(session) || !complete || !text.trim() || text.length > 12000) throw Error();
+  return { report: text, sessionId: session };
 }
