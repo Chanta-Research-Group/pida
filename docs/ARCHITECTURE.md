@@ -75,3 +75,17 @@ Native catalog discovery is offline and requires no key. Provider settings remai
 ### Storage and observation durability (0.8.18)
 
 Session metadata now uses the same file-fsync-before-rename helper as other private state, without recreating a missing session-index directory. Observation JSONL appends explicitly fsync their descriptor before success is reported. These synchronous writes may increase storage latency; no throughput improvement is claimed. Parent directories are not fsynced, filesystem/device guarantees vary, and the Pi transcript, metadata, health marker and manifest are separate files. This does not provide an all-files transaction, protection from every power-loss failure, or exactly-once external effects. Observation loss reasons are retained in a bounded metadata-only health sidecar when storage permits; a total storage outage can prevent the diagnostic itself from persisting.
+
+## Runtime and operator interfaces
+
+The main line prioritizes the embeddable runtime, SDK and CLI. An external
+orchestrator can query the local program inventory through listCodingTerminals()
+or the versioned JSON command in [COMMANDS.md](COMMANDS.md). A host supplies
+explicit profiles and authorization for [analysis delegation](ANALYSIS-DELEGATION.md).
+Discovery grants no execution rights. Do not parse interactive screen output
+as an agent report. Existing TUI and web surfaces remain supported.
+
+The standalone line owns the interactive multipane experience. Keep its PTY,
+key bindings and display dependencies local to that distribution. Share command
+vocabulary and tested contracts where practical. Evaluate feature transfers
+separately without requiring a branch merge or a particular orchestrator.

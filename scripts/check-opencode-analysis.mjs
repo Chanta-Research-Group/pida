@@ -15,7 +15,7 @@ async function fixture(){
   let raw='';for await(const buf of req)raw+=buf;
   res.writeHead(200,{'content-type':'text/event-stream'});
   const send=(o)=>res.write('data: '+JSON.stringify(o)+'\n\n');
-  const text=raw.includes('FIRST_TASK')?'FIRST_REPLY':'INPUT_MISSING';
+  const text=raw.includes('SECOND_TASK') && raw.includes('FIRST_REPLY')?'SECOND_REPLY':raw.includes('FIRST_TASK')?'FIRST_REPLY':'INPUT_MISSING';
    for(const finish_reason of [null,'stop'])send({id:'chatcmpl_1',object:'chat.completion.chunk',created:1,model:'test',choices:[{index:0,delta:finish_reason?{}:{role:'assistant',content:text},finish_reason}]});
    res.write('data: [DONE]\n\n');
   res.end();
@@ -62,3 +62,15 @@ const kind = 'opencode';
   }
   assert.equal(step,2);
  });
+
+test('reopen OpenCode through a fresh host and recover prior assistant context',{skip:!executable,timeout:90000},async t=>{
+  const f=await fixture(); t.after(()=>f.close());
+  const host=requestId=>createAnalysisDelegation({workspaceId:'lab',agentId:'worker',targetRef:'demo',
+    directory:join(f.env.HOME,'receipts'),authorize:()=>({requestId,revision:'rev1'}),
+    adapter:openCodeAnalysis({executable,env:f.env,checkout:f.repo,isolatedHost:true,timeoutMs:30000})});
+  const ctx={sessionId:'s',principal:{id:'user',permissions:['delegate:analyze']},signal:new AbortController().signal};
+  const args={mode:'new',capability:'code.analyze',targetRef:'demo',instruction:'FIRST_TASK'};
+  const first=await host('one').execute(args,ctx);
+  const next=await host('two').execute({...args,mode:'resume',resumeRef:first.resumeRef,instruction:'SECOND_TASK'},ctx);
+  assert.match(next.report,/SECOND_REPLY/);
+});

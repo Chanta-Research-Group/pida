@@ -16,12 +16,13 @@ const tsc = fileURLToPath(
 if (task === "build") rmSync(new URL("../dist/", import.meta.url), { recursive: true, force: true });
 run([tsc, "-p", "tsconfig.json", ...(task === "check" ? ["--noEmit"] : [])]);
 if (task === "test") {
-  // This file starts and restarts several real child processes.
-  const collaborationPolicy = "collaboration-policy-client.test.mjs";
+  // Node 22 can apply the timeout to a whole file. Isolate the suites that
+  // repeatedly start real hosts, retaining the ordinary deadline elsewhere.
+  const hostTests = ["repository-profile.test.mjs", "collaboration-policy-client.test.mjs"];
   const tests = readdirSync("test")
-    .filter((f) => f.endsWith(".test.mjs") && f !== collaborationPolicy)
+    .filter((f) => f.endsWith(".test.mjs") && !hostTests.includes(f))
     .map((f) => `test/${f}`);
-  run(["--test", "--test-timeout=20000", ...tests]);
-  run(["--test", "--test-timeout=60000", `test/${collaborationPolicy}`]);
+  run(["--test", "--test-concurrency=2", "--test-timeout=20000", ...tests]);
+  for (const file of hostTests) run(["--test", "--test-timeout=60000", `test/${file}`]);
 } else if (task === "pida") run(["dist/cli.js", ...args]);
 else if (!["build", "check"].includes(task)) throw new Error("Unknown task");

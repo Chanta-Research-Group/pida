@@ -133,6 +133,12 @@ test('HTTP organization API enforces authorization and the SDK reuses host-selec
   await assert.rejects(denied.listWorkSessions(),{code:'FORBIDDEN'});assert.deepEqual((await client.listWorkSessions()).criteria,[]);
   const p=s.register(owner,{name:'worker'}),org=await client.createWorkSession({requestId:'api',goal:'work',agentId:p.id,participants:[p.id],criterionIds:[]});
   await assert.rejects(outsider.getWorkSession(org.id),{code:'ORG_NOT_FOUND'});s.start();await orgDone(s,org.id);assert.equal((await client.getWorkSession(org.id)).currentAcceptance,'UNKNOWN');
+  const [report]=(await client.workInbox()).reports;
+  assert.equal(report.workSessionId,org.id);
+  assert.deepEqual((await outsider.workInbox()).reports,[]);
+  await assert.rejects(denied.workInbox(),{code:'FORBIDDEN'});
+  await assert.rejects(outsider.acknowledgeWorkReport(report.id),{code:'REPORT_NOT_FOUND'});
+  assert.equal((await client.acknowledgeWorkReport(report.id)).read,true);
 });
 
 test('v1 migrates without inventing organizations; future formats fail closed',async t=>{
@@ -215,4 +221,79 @@ test('host cancellation interrupts only its organization and late capture cannot
   const unrelated=s.enqueue(b.id,owner,{input:'unrelated',requestId:'other'});
   await assert.rejects(s.cancelWorkSession(org.id,other),{code:'ORG_NOT_FOUND'});assert.equal((await s.cancelWorkSession(org.id,owner)).status,'cancelled');release.resolve();
   assert.equal((await terminal(s,unrelated.id)).status,'completed');const done=await s.getWorkSession(org.id,owner);assert.equal(done.organization.status,'cancelled');assert.equal(done.currentAcceptance,'UNKNOWN');assert.equal(done.tasks[0].receipts.length,0);
+});
+
+test('one bounded batch, reverse delivery, independent work and durable owner-only inbox',async t=>{
+  const {createBatchDelegationTool,createAnalysisDelegation}=await import('../dist/index.js');
+  const path=directory(t), gate=deferred();
+  const actor={...owner,permissions:[...owner.permissions,'delegate:analyze']};
+  let s,parent,a,b,side,dispatches=0;
+  const createRuntime=profile=>{
+    const f=fauxProvider({tokensPerSecond:100000});
+    const tools=[];
+    if(profile.id===parent.id){
+      tools.push(createBatchDelegationTool(s,parent.id,[a.id,b.id]));
+      f.setResponses([
+        answer(call('agent_delegate_batch',{assignments:[{agentId:a.id,input:'analysis'},{agentId:b.id,input:'review'}]}),{stopReason:'toolUse'}),
+        answer('Sent'),
+        context=>{assert.match(JSON.stringify(context),/analysis returned/);return answer('Combined report');},
+      ]);
+    }else if(profile.id===a.id){
+      tools.push(createAnalysisDelegation({directory:join(path,'ledger'),workspaceId:'demo',agentId:a.id,targetRef:'sample',
+        authorize:ctx=>({requestId:ctx.taskId,revision:'v1'}),
+        adapter:{id:'local-test',async analyze(){dispatches++;await gate.promise;return 'synthetic finding';}}}));
+      f.setResponses([
+        answer(call('delegate_work',{capability:'code.analyze',mode:'new',targetRef:'sample',instruction:'inspect'}),{stopReason:'toolUse'}),
+        context=>{assert.match(JSON.stringify(context),/synthetic finding/);return answer('analysis returned');}
+      ]);
+    }else f.setResponses([answer('other result')]);
+    return new PidaRuntime({storageDir:join(path,'agents',profile.id,'runtime'),provider:()=>({provider:f.provider,modelId:f.getModel().id}),tools,maxRunMs:15000});
+  };
+  s=await AgentSupervisor.open({directory:path,maxConcurrent:3,workspaceKey:p=>p.id,resolvePrincipal:()=>actor,createRuntime});
+  t.after(async()=>{gate.resolve();await s.close();});
+  [parent,a,b,side]=['lead','analysis','review','other'].map(name=>s.register(actor,{name}));
+  const org=s.createWorkSession(actor,{requestId:'batch',goal:'check',agentId:parent.id,participants:[parent.id,a.id,b.id],criterionIds:[]});
+  s.start();
+  await until(()=>dispatches===1&&s.jobs(b.id,actor)[0]?.status==='completed');
+  assert.equal(s.workInbox(actor).length,0);
+  const sideJob=s.enqueue(side.id,actor,{input:'unrelated question',requestId:'side'});
+  assert.equal((await terminal(s,sideJob.id)).status,'completed');
+  gate.resolve();
+  const done=await orgDone(s,org.id);
+  assert.equal(done.joins.length,1);
+  assert.equal(done.joins[0].status,'ready');
+  assert.deepEqual(done.joins[0].results.map(r=>r.assignmentJobId),[s.jobs(a.id,actor)[0].id,s.jobs(b.id,actor)[0].id]);
+  const jobs=s.jobs(parent.id,actor);
+  assert.equal(jobs.length,2);assert.equal(jobs[1].result.text,'Combined report');
+  assert.equal(jobs[0].sessionId,jobs[1].sessionId);
+  const [report]=s.workInbox(actor);
+  assert.equal(report.jobId,jobs[1].id);assert.equal(report.read,false);
+  assert.equal(report.status,'unknown');
+  assert.deepEqual(s.workInbox(other),[]);
+  assert.throws(()=>s.acknowledgeWorkReport(other,report.id),{code:'REPORT_NOT_FOUND'});
+  await s.close();
+  const reopen=()=>AgentSupervisor.open({directory:path,resolvePrincipal:()=>actor,createRuntime:()=>{throw Error('no replay');}});
+  s=await reopen();
+  assert.deepEqual(s.workInbox(actor),[report]);
+  for(let i=0;i<2;i++)assert.equal(s.acknowledgeWorkReport(actor,report.id).read,true);
+  await s.close();s=await reopen();
+  assert.equal(s.workInbox(actor)[0].read,true);assert.equal(dispatches,1);
+});
+
+test('batch admission rolls back a partially staged assignment on job capacity failure',async t=>{
+  const path=directory(t), gate=deferred();
+  const s=await AgentSupervisor.open({directory:path,maxJobs:2,resolvePrincipal:()=>owner,
+    createRuntime:runtimeFactory(path,()=>[async()=>{await gate.promise;return answer('done');}])});
+  t.after(async()=>{gate.resolve();await s.close();});
+  const [p,a,b]=['lead','one','two'].map(name=>s.register(owner,{name}));
+  const job=s.enqueue(p.id,owner,{input:'parent',requestId:'parent'});s.start();
+  await until(()=>s.getJob(job.id,owner).status==='running');
+  const assignments=[a,b].map(x=>({agentId:x.id,input:'go'}));
+  assert.throws(()=>s.delegateBatch(job.id,owner,{requestId:'batch',assignments}),{code:'AGENT_JOB_LIMIT'});
+  assert.equal(s.jobs(a.id,owner).length,0);assert.equal(s.listWorkSessions(owner).length,0);
+  const input={requestId:'retry',assignments:assignments.slice(0,1)};
+  const first=s.delegateBatch(job.id,owner,input);
+  assert.equal(s.delegateBatch(job.id,owner,input).id,first.id);
+  assert.throws(()=>s.delegateBatch(job.id,owner,{...input,assignments}),{code:'JOIN_REQUEST_CONFLICT'});
+  assert.equal(s.jobs(a.id,owner).length,1);
 });

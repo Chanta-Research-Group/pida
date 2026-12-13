@@ -1,4 +1,72 @@
-# Managed project commands
+# Pida CLI 명령어 기준
+
+실행 파일은 `pida`다. 소스에서 빌드한 직후에는 `node dist/cli.js`로 대체할 수 있다.
+`pida help`, `pida --help`, `pida -h`로 아래 목록을 확인한다.
+
+## 문법과 변경 규칙
+
+- 기본 순서는 `pida 명령 [하위명령] 필수인자 [directory] [옵션]`이다. 단일 작업은 동사, 기능 묶음은 명사 뒤에 동사를 쓴다.
+- 명령과 긴 옵션은 소문자와 하이픈으로 쓴다. 옵션 값은 공백으로 구분한다. 기존 명령과 같은 동작에는 기존 이름을 재사용한다.
+- 실제 입력할 문자열은 소문자, 사용자가 채울 값은 ROOT, FILE, ID처럼 대문자로 적는다. 선택 디렉터리는 항상 [directory]로 표시하며 기본값은 현재 디렉터리다.
+- 대괄호는 생략 가능, 꺾쇠 안의 선택지는 필수, 세로줄은 하나만 선택한다는 뜻이다. 괄호 자체는 입력하지 않는다. 공백이 있는 경로는 따옴표로 감싼다.
+- 새 명령은 src/cli.ts의 처리 분기와 도움말에 함께 추가한다. 아래 목록을 동일하게 갱신하고 정상 실행과 잘못된 입력을 시험한다.
+- 기존 명령의 인자 순서와 기본 동작을 유지한다. 불가피한 변경은 호환 방법과 이전 절차를 먼저 기록한다.
+- 빌드 후 `node --test test/cli-contract.test.mjs`로 명령 목록과 도움말의 일치 여부를 확인한다.
+
+## 명령 목록
+
+```text
+  pida help                                               Show this guide (--help or -h)
+  pida terminal list [--json]                             List native programs without starting them
+  pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
+  pida init [directory]                                   Create config, private .env and sample tool
+  pida setup [directory] [--no-open]                      Initialize and open easy model setup
+  pida configure [directory] [--terminal | --no-open]     Configure the model provider
+  pida start [directory] [--open]                         Serve web UI and API with saved conversations
+  pida tui [directory] [--main] [--session ID | --new]    Open multi-agent or main workspace UI
+  pida open [directory]                                   Open the UI with local authentication
+  pida token [directory]                                  Explicitly print the local UI token
+  pida programs scan ROOT                                 Discover declared repository programs without execution
+  pida programs draft ROOT ID [directory]                 Write a callable proxy contract for a discovered candidate
+  pida programs enable ROOT FILE [directory]              Pin a host-trusted program and grant its tool permission
+  pida programs disable ID [directory]                    Disable a registered proxy (restart required)
+  pida tools [directory]                                  List tool files without importing them
+  pida tools enable FILE [directory]                      Approve a module (restart to load)
+  pida tools disable FILE [directory]                     Disable a module (restart to unload)
+  pida doctor [directory]                                 Validate config, credentials and module paths
+  pida runs SESSION [directory]                           List captured run/operation IDs from a running server
+  pida export SESSION RUN [directory] [--ocel | --jsonl]  Export OCEL 2.0, bundle or JSONL
+  pida recovery SESSION [directory]                       Inspect main-session unknown effects
+  pida recovery resolve SESSION EFFECT <applied|not_applied> [directory]  Record an inspected effect outcome
+  pida unlock [directory]                                 Clear a lock only if its local process is gone
+  pida browser enable [directory]                         Probe Chromium, then enable isolated UI checks
+  pida project enable ROOT [directory] [--trusted-host]   Enable Pi project tools (flag enables host shell)
+  pida project disable [directory]                        Disable project tools (restart required)
+```
+
+## 외부 CLI 설치 확인
+
+`pida terminal list`는 PATH의 절대 경로에서 실행 파일을 찾는다. Windows에서는 .exe만 조회한다.
+`pida terminal list --json`은 터미널 없이도 호출할 수 있다. 응답은 version 1과 terminals 배열이며
+각 항목은 command, adapterId, available을 가진다. SDK의 listCodingTerminals()는 같은 배열을 반환한다.
+available은 실행 파일 발견 여부만 나타낸다. 인증, 모델 연결과 위임 허가는 별도로 확인한다.
+
+## 외부 CLI 직접 실행
+
+```sh
+pida terminal codex ./repo
+pida terminal claude ./repo
+pida terminal grok ./repo
+pida terminal dsh ./repo
+pida terminal opencode ./repo
+```
+
+현재 터미널을 설치된 프로그램에 넘긴다. 로그인, 승인, 대화 이력은 해당 프로그램이 관리한다.
+운영자의 PATH와 환경 변수를 그대로 사용하므로 신뢰하는 설치 환경과 작업 디렉터리에서만 실행한다.
+여러 개를 동시에 사용하려면 터미널 창이나 탭을 따로 연다. Pida는 화면을 읽거나 승인 입력을 대신하지 않는다.
+에이전트가 분석을 위임할 때는 [별도 SDK 경로](ANALYSIS-DELEGATION.md)를 사용한다.
+
+## Managed project commands
 
 Trusted-host projects have `project_command_start`, `project_command_read`, `project_command_wait`, `project_command_cancel`, and `project_command_list`. Existing `project_shell` remains available for bounded foreground commands. The new commands reuse the installed Pi `createLocalBashOperations` / `createLocalPowerShellOperations` driver; no second model loop or replacement shell engine is introduced.
 

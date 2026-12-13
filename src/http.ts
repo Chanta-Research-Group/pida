@@ -224,6 +224,13 @@ export function createPidaServer(options: HttpOptions) {
       if (path === "/v1/organizations" || path.startsWith("/v1/organizations/") || path === "/v1/joins" || path.startsWith("/v1/joins/")) {
         if (!principal.permissions.includes("pida:agents")) throw new PidaError("FORBIDDEN", 403);
         const agents = options.agents; if (!agents) throw new PidaError("AGENTS_DISABLED", 404);
+        if (path === "/v1/organizations/inbox" && req.method === "GET") {
+          json(res, 200, { reports: agents.workInbox(principal) }); return;
+        }
+        const ack = /^\/v1\/organizations\/inbox\/([0-9a-f]{64})\/ack$/.exec(path);
+        if (ack && req.method === "POST") {
+          keys(await body(req), []); json(res, 200, agents.acknowledgeWorkReport(principal, ack[1]!)); return;
+        }
         if (path === "/v1/organizations" && req.method === "GET") { json(res, 200, { organizations: agents.listWorkSessions(principal), criteria: agents.acceptanceCriteria(principal) }); return; }
         if (path === "/v1/organizations" && req.method === "POST") { json(res, 202, agents.createWorkSession(principal, await body(req) as any)); return; }
         const org = /^\/v1\/organizations\/([a-f0-9-]{36})$/.exec(path);
