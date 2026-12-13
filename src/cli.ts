@@ -24,6 +24,7 @@ import { savePrivate } from "./private-state.js";
 
 const help = `Pida — reusable local agent workspace
 
+  pida harness new PROFILE | resume PROFILE REF   Read one external analysis prompt from stdin
   pida init [directory]                 Create config, private .env and sample tool
   pida setup [directory] [--no-open]    Initialize and open easy model setup
   pida configure [directory]            Open easy model setup (--terminal for advanced wizard)
@@ -254,6 +255,11 @@ async function main() {
   }
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
+    case "harness": {
+      const { harnessCommand } = await import("./harness.js");
+      await harnessCommand(args);
+      return;
+    }
     case "tui": {
       let selected = ".", sessionId: string | undefined, newSession = false, directorySeen = false, main = false;
       for (let i = 0; i < args.length; i++) {
