@@ -47,3 +47,6 @@ export * from "./execution-policy.js";
 export * from "./repository-profile.js";
 
 export * from "./substrate-persona.js";
+
+export * from "./analysis-delegation.js";
+export { openCodeAnalysis } from "./opencode-analysis.js";
