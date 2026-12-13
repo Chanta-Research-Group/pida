@@ -4,6 +4,11 @@ Pi 기반의 독립형 에이전트 실행 환경입니다. 기본 설정은 모
 
 [CLI 명령어와 문법](docs/COMMANDS.md)
 
+## 외부 CLI 패널
+
+`pida tui ./repo --panes --agents opencode,pi,omp`로 세 프로그램을 한 화면에 연다.
+Ctrl+G 다음에 숫자를 눌러 전환하고 z로 확대한다. [설치와 단축키](docs/COMMANDS.md)를 참고한다.
+
 ## 출처와 범위
 
 [공개 pida 소스](https://github.com/Chanta-Research-Group/pida/tree/604a0e47501db42052374e359dc40eebae604b58)에서 필요한 파일을 선별해 새 Git 이력으로 구성했습니다. 이 버전은 사내 검토를 위한 독립 빌드이며 원본 프로젝트의 공식 릴리스와 구분됩니다. npm 공개 배포를 방지하도록 private 값을 true로 지정했습니다.

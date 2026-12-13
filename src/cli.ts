@@ -31,6 +31,7 @@ const help = `Pida — reusable local agent workspace
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
   pida configure [directory] [--terminal | --no-open]     Configure the model provider
   pida start [directory] [--open]                         Serve web UI and API with saved conversations
+  pida tui [directory] --panes [--agents LIST]            Open interactive CLI panes
   pida tui [directory] [--main] [--session ID | --new]    Open multi-agent or main workspace UI
   pida open [directory]                                   Open the UI with local authentication
   pida token [directory]                                  Explicitly print the local UI token
@@ -261,6 +262,11 @@ async function main() {
       return;
     }
     case "tui": {
+      if (args.includes("--panes")) {
+        const { runPanes } = await import("./cli-panes.js");
+        await runPanes(args);
+        return;
+      }
       let selected = ".", sessionId: string | undefined, newSession = false, directorySeen = false, main = false;
       for (let i = 0; i < args.length; i++) {
         const arg = args[i]!;
