@@ -16,6 +16,8 @@ export interface AgentProfile {
   id: string; owner: string; name: string; role: string; persona?: string;
   /** Immutable host-approved source reference; never a URL, module path or credential. */
   personaSourceId?: string;
+  providerRef?: string;
+  providerRevision?: string;
   paused: boolean; sessionId?: string; needsReconciliation?: boolean;
   createdAt: string; updatedAt: string;
   /** HC-09 3.3. Set from host config at registration only. */
@@ -61,6 +63,7 @@ export interface AgentSupervisorOptions {
   /** Equal keys share one writer. Default serializes every agent against the same host workspace. */
   workspaceKey?(profile: AgentProfile): string;
   /** Host-selected configuration revision; changed idle runtimes reopen with preserved sessions. */
+  providerRoutes?: readonly { id: string; model: string; revision: string }[];
   runtimeKey?(profile: AgentProfile): string;
   memory?: {
     context(profile: AgentProfile, sessionId: string): Promise<{ text: string; refs?: string[] }> | { text: string; refs?: string[] };
@@ -70,6 +73,7 @@ export interface AgentSupervisorOptions {
 }
 export type AdmissionReason = "ready" | "paused" | "recovery_required" | "workspace_recovery" | "workspace_busy" | "agent_busy" | "capacity" | "host_stopped";
 export interface AgentOverview {
+  providerRoutes?: { id: string; model: string }[];
   scopeId: string;
   maxConcurrent: number;
   agents: { profile: Omit<AgentProfile, "owner" | "role" | "persona">; jobs: Pick<AgentJob, "id" | "status" | "runId" | "createdAt" | "currentTool" | "lastSignalAt" | "code">[]; admission: AdmissionReason }[];
@@ -185,6 +189,8 @@ export class AgentSupervisor {
     for (const p of s.profiles) {
       if (!p || !isId(p.id) || ids.has(p.id) || !validText(p.owner, 256) || !validText(p.name, 100) || !validText(p.role, 4000, true)
         || (p.persona !== undefined && !validText(p.persona, 8000, true)) || (p.personaSourceId !== undefined && !validSourceId(p.personaSourceId))
+        || (p.providerRef !== undefined && (!validSourceId(p.providerRef) || typeof p.providerRevision !== "string" || !p.providerRevision))
+        || (p.providerRef === undefined && p.providerRevision !== undefined)
         || typeof p.paused !== "boolean" || (p.sessionId !== undefined && !isId(p.sessionId)) || (p.collectiveId !== undefined && !isCollectiveId(p.collectiveId))
         || typeof p.createdAt !== "string" || typeof p.updatedAt !== "string") denied("AGENT_STATE_INVALID", 500);
       ids.add(p.id);
@@ -488,15 +494,19 @@ export class AgentSupervisor {
     if (!selected) return denied("AGENT_PERSONA_SOURCE_UNAVAILABLE", 409);
     return selected;
   }
-  register(principal: Principal, input: { name: string; role?: string; persona?: string; personaSourceId?: string }): AgentProfile {
+  register(principal: Principal, input: { name: string; role?: string; persona?: string; personaSourceId?: string; providerRef?: string }): AgentProfile {
     this.usable(); this.principal(principal);
-    if (!input || Object.keys(input).some(k => !["name", "role", "persona", "personaSourceId"].includes(k)) || !validText(input.name, 100)
+    if (!input || Object.keys(input).some(k => !["name", "role", "persona", "personaSourceId", "providerRef"].includes(k)) || !validText(input.name, 100)
       || (input.role !== undefined && !validText(input.role, 4000, true)) || (input.persona !== undefined && !validText(input.persona, 8000, true))
       || (input.personaSourceId !== undefined && !validSourceId(input.personaSourceId))) denied("AGENT_PROFILE_INVALID");
+    const route = this.options.providerRoutes?.find(r => r.id === input.providerRef);
+    if (input.providerRef !== undefined && (!validSourceId(input.providerRef) || !route))
+      denied("AGENT_PROVIDER_INVALID");
     const source = this.personaSource(input.personaSourceId, principal);
     if (input.personaSourceId !== undefined && source.authority !== "pida-local" && input.persona?.trim()) denied("AGENT_PERSONA_SOURCE_CONFLICT");
     if (this.state.profiles.length >= (this.options.maxAgents ?? 32)) denied("AGENT_PROFILE_LIMIT", 429);
     const profile: AgentProfile = { id: randomUUID(), owner: principal.id, name: input.name.trim(), role: input.role ?? "", personaSourceId: source.id,
+      ...(route ? { providerRef: route.id, providerRevision: route.revision } : {}),
       ...(input.persona === undefined ? {} : { persona: input.persona }), paused: false, createdAt: now(), updatedAt: now(),
       ...(this.collective ? { collectiveId: this.collective.collectiveId } : {}) };
     this.state.profiles.push(profile); this.persist(); return copy(profile);
@@ -507,6 +517,7 @@ export class AgentSupervisor {
     const profiles = this.list(principal);
     return {
       scopeId: createHash("sha256").update(JSON.stringify([this.directory, principal.id])).digest("hex"),
+      ...(this.options.providerRoutes?.length ? { providerRoutes: this.options.providerRoutes.map(({id, model}) => ({id, model})) } : {}),
       maxConcurrent: this.maxConcurrent,
       personaSources: this.listPersonaSources(principal),
       agents: profiles.map(profile => {

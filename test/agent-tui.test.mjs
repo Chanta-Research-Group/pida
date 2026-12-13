@@ -68,3 +68,23 @@ test('fresh terminal starts with two framed views',async t=>{
   terminal.columns=80;terminal.rows=24;terminal.resize();await delay(25);
   assert.match(screen(),/F8/);assert.match(screen(),/F9/);
 });
+
+test('F3 registration accepts the default and an explicit model route',async t=>{
+  const calls=[];
+  const client={
+    async getAgentOverview(){return {scopeId:'test',maxConcurrent:2,agents:[],
+      personaSources:{defaultSourceId:'local',sources:[{id:'local',label:'Local'}]},
+      providerRoutes:[{id:'cpu',model:'small'}]};},
+    async createAgent(input){calls.push(input);return {id:crypto.randomUUID()};}
+  };
+  const c=new AgentWorkspaceController(client,{pollMs:0});await c.start();
+  const terminal=new TerminalFixture(),v=createAgentTui(c,{terminal,workspace:'fixture',color:true});
+  t.after(()=>{v.stop();c.close();});v.start();
+  for(const index of [0,1]){
+    for(const key of ['\x1bOR','\r','test','\r','\r',...(index?['\x1b[B']:[]),'\r']){
+      terminal.input(key);await delay(20);
+    }
+    await until(()=>calls.length===index+1);
+    assert.equal(calls[index].providerRef,index?'cpu':undefined);
+  }
+});

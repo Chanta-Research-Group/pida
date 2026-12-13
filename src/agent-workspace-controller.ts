@@ -33,7 +33,7 @@ export function detailText(raw: string | undefined, view: PaneBinding["view"]): 
   } catch { /* Fall back to explicit recorded text. */ }
   return raw;
 }
-type Pending = { requestId: string; text: string; agentId: string; uncertain: boolean };
+type Pending = { paneId: string; requestId: string; text: string; agentId: string; uncertain: boolean };
 export interface WorkspaceControllerOptions {
   loadLayout?(scope: string): unknown | Promise<unknown>;
   saveLayout?(scope: string, json: string): void | Promise<void>;
@@ -58,21 +58,34 @@ export class AgentWorkspaceController {
   private closed = true;
   constructor(readonly client: PidaClient, private options: WorkspaceControllerOptions = {}) {}
   private emit() { if (!this.closed) this.onChange(); }
-  private key(paneId: string) { return `${paneId}:${this.layout.find(paneId).binding.agentId ?? ""}`; }
-  private target(paneId: string) { const p = this.layout.find(paneId); return `${p.id}:${p.binding.agentId ?? ""}:${this.job(paneId)?.id ?? ""}:${p.binding.view}`; }
-  entry(paneId: string) { const id = this.layout.find(paneId).binding.agentId; return this.overview?.agents.find(a => a.profile.id === id); }
+  private key(paneId: string) { const b = this.layout.find(paneId).binding;
+    return JSON.stringify([paneId, b.agentId, b.sessionId]);
+  }
+  // Drafts belong to the pane. Delivery and uncertainty belong to the agent session.
+  private deliveryKey(paneId: string) {
+    return this.layout.find(paneId).binding.agentId ?? paneId; }
+  private target(paneId: string) { const p = this.layout.find(paneId); return `${this.key(paneId)}:${this.job(paneId)?.id ?? ""}:${p.binding.view}`; }
+  entry(paneId: string) { const b = this.layout.find(paneId).binding;
+    return this.overview?.agents.find(a => a.profile.id === b.agentId &&
+      (!b.sessionId || a.profile.sessionId === b.sessionId)); }
   job(paneId: string): AgentJob | undefined {
     const p = this.layout.find(paneId), entry = this.entry(paneId);
-    const jobId = p.binding.jobId ?? entry?.jobs.at(-1)?.id;
-    return jobId ? this.jobs.get(`${p.binding.agentId}:${jobId}`) : undefined;
+    if (!entry) return;
+    const jobId = p.binding.jobId ?? entry.jobs.at(-1)?.id;
+    const job = jobId ? this.jobs.get(`${p.binding.agentId}:${jobId}`) : undefined;
+    if (job && (job.agentId !== entry.profile.id || job.id !== jobId ||
+        (job.sessionId && job.sessionId !== entry.profile.sessionId))) return;
+    return job;
   }
   draft(paneId: string) { return this.drafts.get(this.key(paneId)) ?? ""; }
   setDraft(paneId: string, value: string) { this.drafts.set(this.key(paneId), value.slice(0, 12000)); }
   message(paneId: string) { return this.messages.get(this.key(paneId)) ?? ""; }
-  detail(paneId: string) { return this.details.get(this.target(paneId)); }
-  isBusy(paneId: string) { return this.busy.has(this.key(paneId)); }
-  isUncertain(paneId: string) { return !!this.pending.get(this.key(paneId))?.uncertain; }
-  bind(paneId: string, binding: PaneBinding) { this.layout.bind(paneId, binding); void this.refresh(); }
+  detail(paneId: string) { if (!this.entry(paneId)) return; return this.details.get(this.target(paneId)); }
+  isBusy(paneId: string) { return this.busy.has(this.deliveryKey(paneId)); }
+  isUncertain(paneId: string) { return !!this.pending.get(this.deliveryKey(paneId))?.uncertain; }
+  bind(paneId: string, binding: PaneBinding) { const sessionId = binding.sessionId ?? this.overview?.agents.find(a => a.profile.id === binding.agentId)?.profile.sessionId;
+    this.layout.bind(paneId, sessionId ? { ...binding, sessionId } : binding);
+    void this.refresh(); }
   async start() {
     this.closed = false; const generation = ++this.generation;
     const overview = await this.client.getAgentOverview();
@@ -103,9 +116,22 @@ export class AgentWorkspaceController {
         if (!valid()) return;
         if (this.overview && overview.scopeId !== this.overview.scopeId) { this.close(); throw Error("WORKSPACE_IDENTITY_CHANGED"); }
         this.overview = overview;
+        // Upgrade a legacy binding once, when its first session is known.
+        for (const p of this.layout.allPanes()) {
+          const sessionId = this.entry(p.id)?.profile.sessionId;
+          if (!sessionId || p.binding.sessionId || this.isBusy(p.id)) continue;
+          const before = this.key(p.id);
+          p.binding.sessionId = sessionId;
+          for (const map of [this.drafts, this.messages]) {
+            const value = map.get(before);
+            if (value !== undefined) map.set(this.key(p.id), value);
+            map.delete(before);
+          }
+          this.layout.onChange();
+        }
         const targets = new Map<string, { agentId: string; jobId: string }>();
         for (const p of this.layout.panes) {
-          const entry = overview.agents.find(a => a.profile.id === p.binding.agentId);
+          const entry = this.entry(p.id);
           const jobId = p.binding.jobId ?? entry?.jobs.at(-1)?.id;
           if (entry && jobId) targets.set(`${entry.profile.id}:${jobId}`, { agentId: entry.profile.id, jobId });
         }
@@ -129,29 +155,30 @@ export class AgentWorkspaceController {
   private same(paneId: string, key: string) { try { return !this.closed && this.key(paneId) === key; } catch { return false; } }
   private async action(paneId: string, fn: (key: string) => Promise<void>) {
     const key = this.key(paneId), generation = this.generation;
-    if (this.closed || this.busy.has(key)) return;
-    this.busy.add(key); this.messages.delete(key); this.emit();
+    const delivery = this.deliveryKey(paneId);
+    if (this.closed || !this.entry(paneId) || this.busy.has(delivery)) return;
+    this.busy.add(delivery); this.messages.delete(key); this.emit();
     try { await fn(key); }
     catch (e) { if (!this.closed && generation === this.generation) this.messages.set(key, e instanceof Error ? e.message : "요청 실패"); }
-    finally { this.busy.delete(key); if (!this.closed && generation === this.generation) { await this.afterMutation(); this.emit(); } }
+    finally { this.busy.delete(delivery); if (!this.closed && generation === this.generation) { await this.afterMutation(); this.emit(); } }
   }
   async submit(paneId: string, retry = false) {
     const agentId = this.layout.find(paneId).binding.agentId, text = this.draft(paneId).trim();
     if (!agentId || !text) return;
     await this.action(paneId, async key => {
-      let request = this.pending.get(key);
+      let request = this.pending.get(agentId);
       if (request && (!retry || request.text !== text || request.agentId !== agentId)) throw Error("접수 여부를 먼저 확인하세요. 미확인 요청을 자동 재전송하지 않습니다.");
-      request ??= { requestId: crypto.randomUUID(), text, agentId, uncertain: false };
-      this.pending.set(key, request);
+      request ??= { paneId, requestId: crypto.randomUUID(), text, agentId, uncertain: false };
+      this.pending.set(agentId, request);
       try {
         const job = await this.client.enqueueAgentJob(agentId, { input: request.text, requestId: request.requestId });
         if (this.closed) return;
-        this.pending.delete(key); this.messages.set(key, `접수됨 · ${job.id.slice(0, 8)}`);
+        this.pending.delete(agentId); this.messages.set(key, `접수됨 · ${job.id.slice(0, 8)}`);
         if ((this.drafts.get(key) ?? "").trim() === text) this.drafts.delete(key);
         if (this.same(paneId, key)) this.layout.bind(paneId, { ...this.layout.find(paneId).binding, jobId: job.id });
       } catch (e) {
         // A transport/5xx failure can occur after enqueue. Preserve the exact request id in RAM.
-        if (e instanceof PidaClientError && e.status >= 400 && e.status < 500) this.pending.delete(key);
+        if (e instanceof PidaClientError && e.status >= 400 && e.status < 500) this.pending.delete(agentId);
         else request.uncertain = true;
         throw e;
       }
@@ -159,13 +186,14 @@ export class AgentWorkspaceController {
   }
   async checkDelivery(paneId: string) {
     await this.action(paneId, async key => {
-      const request = this.pending.get(key); if (!request) return;
+      const request = this.pending.get(this.deliveryKey(paneId)); if (!request) return;
       const { jobs } = await this.client.listAgentJobs(request.agentId);
       if (this.closed) return;
       const job = jobs.find(j => j.requestId === request.requestId);
       if (!job) { this.messages.set(key, "아직 접수 기록 없음 · 필요하면 같은 요청 재전송을 선택하세요."); return; }
-      this.pending.delete(key); this.messages.set(key, `접수 확인 · ${job.id.slice(0, 8)}`);
-      if ((this.drafts.get(key) ?? "").trim() === request.text) this.drafts.delete(key);
+      this.pending.delete(request.agentId); this.messages.set(key, `접수 확인 · ${job.id.slice(0, 8)}`);
+      const origin = this.layout.allPanes().find(p => p.id === request.paneId && p.binding.agentId === request.agentId);
+      if (origin && (this.drafts.get(this.key(origin.id)) ?? "").trim() === request.text) this.drafts.delete(this.key(origin.id));
       if (this.same(paneId, key)) this.layout.bind(paneId, { ...this.layout.find(paneId).binding, jobId: job.id });
     });
   }
@@ -201,7 +229,7 @@ export class AgentWorkspaceController {
       else if (pane.binding.view === "tools" && job) result = await this.client.getAgentJobTools(agentId, job.id);
       else if (pane.binding.view === "verification" && job) result = (await this.client.exportAgentJob(agentId, job.id)).manifest;
       else return;
-      if (!this.closed && generation === this.generation) this.details.set(target, JSON.stringify(result, null, 2));
+      if (!this.closed && generation === this.generation && this.entry(paneId)) this.details.set(target, JSON.stringify(result, null, 2));
     });
   }
   close() {
