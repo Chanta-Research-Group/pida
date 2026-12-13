@@ -2,6 +2,8 @@
 
 Pi 기반의 독립형 에이전트 실행 환경입니다. 기본 설정은 모의 모델과 pida의 로컬 메모리를 사용합니다. 세션, HTTP API, CLI, 웹 UI, 워크벤치, 권한 검사, 실행 이력과 명시적으로 등록한 도구를 지원합니다.
 
+[CLI 명령어와 문법](docs/COMMANDS.md)
+
 ## 출처와 범위
 
 [공개 pida 소스](https://github.com/Chanta-Research-Group/pida/tree/604a0e47501db42052374e359dc40eebae604b58)에서 필요한 파일을 선별해 새 Git 이력으로 구성했습니다. 이 버전은 사내 검토를 위한 독립 빌드이며 원본 프로젝트의 공식 릴리스와 구분됩니다. npm 공개 배포를 방지하도록 private 값을 true로 지정했습니다.
