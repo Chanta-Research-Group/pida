@@ -25,6 +25,7 @@ import { savePrivate } from "./private-state.js";
 const help = `Pida — reusable local agent workspace
 
   pida help                                               Show this guide (--help or -h)
+  pida terminal list [--json]                             List native programs without starting them
   pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
   pida init [directory]                                   Create config, private .env and sample tool
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
@@ -255,12 +256,21 @@ async function main() {
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
     case "terminal": {
+      const { listCodingTerminals, terminalExecutable } = await import("./terminal-catalog.js");
+      if (args[0] === "list") {
+        if (args.length > 2 || (args.length === 2 && args[1] !== "--json"))
+          throw Error("Use pida terminal list [--json]");
+        const terminals = listCodingTerminals();
+        if (args[1] === "--json") console.log(JSON.stringify({ version: 1, terminals }));
+        else for (const item of terminals) console.log(item.command.padEnd(12), item.available ? "found" : "missing");
+        return;
+      }
       const [name, cwd = "."] = args;
       if (!name || !["opencode","codex","claude","grok","dsh"].includes(name) || args.length > 2)
         throw Error("Use pida terminal <opencode|codex|claude|grok|dsh> [directory]");
       if (!stdin.isTTY || !stdout.isTTY) throw Error("An interactive terminal is required");
       // Operator command only. The native UI owns this terminal and its own credentials.
-      const child = spawn(name, [], { cwd: resolve(cwd), stdio: "inherit", shell: false });
+      const child = spawn(terminalExecutable(name), [], { cwd: resolve(cwd), stdio: "inherit", shell: false });
       const forwardInterrupt = () => { /* foreground process group receives Ctrl+C */ };
       process.on("SIGINT", forwardInterrupt);
       try {

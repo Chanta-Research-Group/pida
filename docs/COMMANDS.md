@@ -17,6 +17,7 @@
 
 ```text
   pida help                                               Show this guide (--help or -h)
+  pida terminal list [--json]                             List native programs without starting them
   pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
   pida init [directory]                                   Create config, private .env and sample tool
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
@@ -42,6 +43,13 @@
   pida project enable ROOT [directory] [--trusted-host]   Enable Pi project tools (flag enables host shell)
   pida project disable [directory]                        Disable project tools (restart required)
 ```
+
+## 외부 CLI 설치 확인
+
+`pida terminal list`는 PATH의 절대 경로에서 실행 파일을 찾는다. Windows에서는 .exe만 조회한다.
+`pida terminal list --json`은 터미널 없이도 호출할 수 있다. 응답은 version 1과 terminals 배열이며
+각 항목은 command, adapterId, available을 가진다. SDK의 listCodingTerminals()는 같은 배열을 반환한다.
+available은 실행 파일 발견 여부만 나타낸다. 인증, 모델 연결과 위임 허가는 별도로 확인한다.
 
 ## 외부 CLI 직접 실행
 
