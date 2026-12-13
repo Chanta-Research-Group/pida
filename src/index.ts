@@ -50,3 +50,5 @@ export * from "./substrate-persona.js";
 
 export * from "./analysis-delegation.js";
 export { openCodeAnalysis } from "./opencode-analysis.js";
+export type { AnalysisCliOptions } from "./analysis-cli.js";
+export { codexAnalysis, claudeCodeAnalysis, grokBuildAnalysis, deepSeekHarnessAnalysis } from "./coding-analysis.js";

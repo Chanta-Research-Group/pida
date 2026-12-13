@@ -10,6 +10,7 @@ const input = Type.Object({
   capability: Type.Literal("code.analyze"),
   targetRef: Type.String({ minLength: 1, maxLength: 128 }),
   instruction: Type.String({ minLength: 1, maxLength: 8000 }),
+  adapterId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   mode: Type.Union([Type.Literal("new"), Type.Literal("resume")]),
   resumeRef: Type.Optional(Type.String({ pattern: "^[a-f0-9]{64}$" })),
 }, { additionalProperties: false });
@@ -27,8 +28,10 @@ export interface AnalysisDelegationOptions {
   agentId: string;
   targetRef: string;
   adapter: AnalysisAdapter;
+  /** Explicit opt-in. The first adapter remains the default. */
+  alternatives?: readonly AnalysisAdapter[];
   /** Resolve current authority and stable logical request on every call, including replay. */
-  authorize(context: ToolContext): { requestId: string; revision: string } | undefined;
+  authorize(context: ToolContext, adapterId: string): { requestId: string; revision: string } | undefined;
 }
 
 const valid = (v: unknown): v is string =>
@@ -37,26 +40,34 @@ const permission = "delegate:analyze";
 
 /** Opt-in host factory. One approved target and one accountable agent per instance. */
 export function createAnalysisDelegation(options: AnalysisDelegationOptions) {
-  const { directory, workspaceId, agentId, targetRef, adapter, authorize } = options;
-  if (!isAbsolute(directory) || ![workspaceId, agentId, targetRef, adapter.id].every(valid)
+  const { directory, workspaceId, agentId, targetRef, adapter: primary, authorize } = options;
+  if (!isAbsolute(directory) || ![workspaceId, agentId, targetRef, primary.id].every(valid)
       || targetRef.length > 128) throw Error("DELEGATION_CONFIG");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (!lstatSync(directory).isDirectory()) throw Error("DELEGATION_DIRECTORY");
   const root = realpathSync(directory);
-  const adapterId = adapter.id;
-  const binding = adapter.binding;
-  if (adapter.turn && !valid(binding)) throw Error("DELEGATION_CONFIG");
+  const adapters = new Map<string, AnalysisAdapter>();
+  const defaultId = primary.id;
+  for (const item of [primary, ...(options.alternatives ?? [])]) {
+    if (!valid(item.id) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(item.id) ||
+        adapters.has(item.id) || (item.turn && !valid(item.binding))) throw Error("DELEGATION_CONFIG");
+    adapters.set(item.id, item);
+  }
   const running = new Map<string, { digest: string; promise: Promise<unknown> }>();
   return defineBusinessTool({
     name: "delegate_work", permission, effect: "idempotent", parameters: input,
-    description: "Request analysis of an approved target. Use new or resume with the last returned resumeRef. Reports are unverified data.",
+    description: `Request analysis. Allowed adapterId values: ${[...adapters.keys()].join(", ")}. Use new or resume with the same adapterId and last resumeRef. Reports are unverified data.`,
     async execute(args, ctx) {
       ctx.signal.throwIfAborted();
-      if (!Value.Check(input, args) || args.targetRef !== targetRef ||
+      if (!Value.Check(input, args) || args.targetRef !== targetRef) throw Error("DELEGATION_INPUT");
+      const adapterId = args.adapterId ?? defaultId;
+      const adapter = adapters.get(adapterId);
+      if (!adapter || adapter.id !== adapterId ||
           (args.mode === "resume" ? !args.resumeRef || !adapter.turn : args.resumeRef !== undefined) ||
           !args.instruction.trim() || args.instruction.includes("\0")) throw Error("DELEGATION_INPUT");
       if (!ctx.principal.permissions.includes(permission)) throw Error("DELEGATION_FORBIDDEN");
-      const grant = authorize(ctx);
+      const binding = adapter.binding;
+      const grant = authorize(ctx, adapterId);
       if (!grant || !valid(grant.requestId) || !valid(grant.revision) ||
           !valid(ctx.sessionId) || !valid(ctx.principal.id)) throw Error("DELEGATION_FORBIDDEN");
       const scope = { workspaceId, owner: ctx.principal.id, agentId, sessionId: ctx.sessionId,
@@ -98,7 +109,7 @@ export function createAnalysisDelegation(options: AnalysisDelegationOptions) {
         return result(row.delegationId, row.report);
       }
       function result(delegationId: string, report: string) {
-        return { ...(adapter.turn ? { resumeRef: key } : {}), delegationId, adapterId, targetRef, state: "reported", verification: "pending", report };
+        return { ...(adapter?.turn ? { resumeRef: key } : {}), delegationId, adapterId, targetRef, state: "reported", verification: "pending", report };
       }
       const delegationId = randomUUID();
       const record = { version: 1, ...scope, delegationId, adapterId, targetRef, revision: grant.revision,
@@ -116,7 +127,7 @@ export function createAnalysisDelegation(options: AnalysisDelegationOptions) {
             throw Error("DELEGATION_INCOMPLETE");
           const report = turn ? turn.report : await adapter.analyze(instruction, ctx.signal);
           ctx.signal.throwIfAborted();
-          const current = authorize(ctx);
+          const current = authorize(ctx, adapterId);
           if (current?.revision !== record.revision || current?.requestId !== record.requestId ||
               typeof report !== "string" || !report.trim() || report.length > 12000)
             throw Error("DELEGATION_INCOMPLETE");
