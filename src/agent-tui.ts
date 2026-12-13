@@ -72,8 +72,14 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     ask("새 에이전트 이름", "", name => {
       const sources = controller.overview?.personaSources.sources ?? [];
       choose("Persona 출처 · 호스트가 허용한 연결", sources.map(s => ({ value: s.id, label: line(s.label) })), source => {
-        invoke(async () => { const profile = await controller.create({ name, personaSourceId: source });
+        const register = (providerRef?: string) => invoke(async () => {
+          const profile = await controller.create({ name, personaSourceId: source, providerRef });
           if (!stopped && controller.layout.allPanes().some(p => p.id === paneId)) controller.bind(paneId, { agentId: profile.id, view: "chat" }); });
+        const routes = controller.overview?.providerRoutes ?? [];
+        if (!routes.length) register();
+        else choose("세션 모델 선택", [{ value: "@default", label: "작업공간 기본 모델" },
+          ...routes.map(r => ({ value: r.id, label: line(r.id), description: line(r.model) }))],
+          value => register(value === "@default" ? undefined : value));
       });
     });
   };
@@ -85,7 +91,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
   }
   function agentMenu() {
     const paneId = focusId();
-    choose("패널에 연결할 에이전트", [{ value: "new", label: "+ 새 에이전트" }, ...(controller.overview?.agents ?? []).map(a => ({ value: a.profile.id, label: line(a.profile.name) + " · " + (a.profile.sessionId ?? a.profile.id).slice(0, 8), description: `${a.profile.sessionId ? "세션" : "새 대화"} · ${admissionLabels[a.admission]} · ${line(a.profile.personaSourceId ?? "호스트 기본")}` }))], value => {
+    choose("패널에 연결할 에이전트", [{ value: "new", label: "+ 새 에이전트" }, ...(controller.overview?.agents ?? []).map(a => ({ value: a.profile.id, label: line(a.profile.name) + " · " + (a.profile.sessionId ?? a.profile.id).slice(0, 8), description: `${a.profile.sessionId ? "세션" : "새 대화"} · ${admissionLabels[a.admission]} · ${line(a.profile.providerRef ?? "기본 모델")}` }))], value => {
       if (value === "new") createAgent(); else controller.bind(paneId, { agentId: value, view: controller.layout.find(paneId).binding.view });
     });
   }
@@ -211,7 +217,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     for (const p of all) {
       if (!panels.has(p.id)) panels.set(p.id, newPanel(p));
       const n = panels.get(p.id)!, entry = controller.entry(p.id), job = controller.job(p.id), selected = p.id === focusId();
-      n.heading.text = `${selected ? colors.accent("▸") : " "} ${colors.strong(line(entry ? entry.profile.name : p.binding.sessionId ? "세션 미연결 · F3" : "F3 에이전트 연결"))} / ${viewLabels[p.binding.view]}${entry ? " · " + (entry.profile.sessionId ?? entry.profile.id).slice(0, 8) : ""}${p.binding.view === "activity" ? " · KST" : ""} · ${line(entry?.profile.personaSourceId ?? "")}`;
+      n.heading.text = `${selected ? colors.accent("▸") : " "} ${colors.strong(line(entry ? entry.profile.name : p.binding.sessionId ? "세션 미연결 · F3" : "F3 에이전트 연결"))} / ${viewLabels[p.binding.view]}${entry ? " · " + (entry.profile.sessionId ?? entry.profile.id).slice(0, 8) : ""}${p.binding.view === "activity" ? " · KST" : ""} · ${line(entry?.profile.providerRef ?? entry?.profile.personaSourceId ?? "")}`;
       const age = job?.lastSignalAt ? Math.max(0, Math.floor((Date.now() - Date.parse(job.lastSignalAt)) / 1000)) : undefined;
       n.signal.text = entry ? `${admissionLabels[entry.admission]}${job ? ` | ${displayStatus(job.status)} ${line(job.currentTool ?? "")} · ${job.id.slice(0, 8)}${age !== undefined && job.status === "running" ? ` · ${age}초 전` : ""}` : " · 작업 없음"}` : "F3에서 생성 / 연결 · F1 전체 메뉴";
       let body: string;
