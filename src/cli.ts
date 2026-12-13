@@ -25,6 +25,7 @@ import { savePrivate } from "./private-state.js";
 const help = `Pida — reusable local agent workspace
 
   pida help                                               Show this guide (--help or -h)
+  pida dual CPU_ID NPU_ID [directory]                     Run a local inference pair from JSON stdin
   pida harness new PROFILE                                Start external analysis from stdin
   pida harness resume PROFILE REF                         Continue external analysis from stdin
   pida init [directory]                                   Create config, private .env and sample tool
@@ -256,6 +257,23 @@ async function main() {
   }
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
+    case "dual": {
+      if (args.length < 2 || args.length > 3 || args.some(a => !a || a.startsWith("-")) || stdin.isTTY)
+        throw Error("Usage: pida dual CPU_ID NPU_ID [directory] < task.json");
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of stdin) {
+        if ((size += chunk.length) > 65536) throw Error("DUAL_INPUT_LIMIT");
+        chunks.push(chunk);
+      }
+      let task;
+      try { task = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))); }
+      catch { throw Error("DUAL_INVALID_JSON"); }
+      const { runLocalPair } = await import("./local-pair.js");
+      const result = await runLocalPair(resolve(args[2] ?? "."), { cpu: args[0]!, npu: args[1]! }, task);
+      console.log(JSON.stringify(result));
+      return;
+    }
     case "harness": {
       const { harnessCommand } = await import("./harness.js");
       await harnessCommand(args);
