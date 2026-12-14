@@ -74,6 +74,12 @@ export class PidaClient {
     if (this.queuedInputAttempts.get(path) === attempt) this.queuedInputAttempts.delete(path);
     return receipt;
   }
+  async workInbox(): Promise<{ reports: ReturnType<import("./agent-supervisor.js").AgentSupervisor["workInbox"]> }> {
+    return (await this.request("/v1/organizations/inbox")).json();
+  }
+  async acknowledgeWorkReport(id: string): Promise<ReturnType<import("./agent-supervisor.js").AgentSupervisor["acknowledgeWorkReport"]>> {
+    return (await this.request("/v1/organizations/inbox/" + encodeURIComponent(id) + "/ack", "POST", {})).json();
+  }
   async listWorkSessions(): Promise<{ organizations: import("./organization.js").WorkSession[]; criteria: import("./organization.js").LocalCriterion[] }> { return (await this.request("/v1/organizations")).json(); }
   async receiveCollaboration(input: import("./collaboration.js").CollaborationEnvelope): Promise<import("./collaboration.js").CollaborationReceipt> { return (await this.request("/v1/collaboration/messages", "POST", input)).json(); }
   async admitOrganization(input: import("./organization-admission.js").OrganizationAdmission): Promise<import("./organization-admission.js").OrganizationAdmissionReceipt> { return (await this.request("/v1/collaboration/organization-admissions", "POST", input)).json(); }
