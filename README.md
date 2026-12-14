@@ -3,6 +3,9 @@
 An agent harness with persistent workspaces, tool execution and model connections.
 
 [Korean user guide](docs/USER-GUIDE.ko.md) | [CLI commands](docs/COMMANDS.md) | [Architecture](docs/ARCHITECTURE.md)
+
+[Design proposal · Persona-led organization and external agent delegation (한국어)](docs/PERSONA-LED-DELEGATION.md)
+
 ## PersonaSubstrate
 
 When PersonaSubstrate is installed in a Python environment on the host PATH, pida initializes a member store on each agent’s first run. To select a particular installation, set `PIDA_PERSONA_SUBSTRATE_PYTHON` to its absolute Python executable before starting pida. Each workspace, principal, agent and source gets its own persistent member identity. The model receives the member identifier and current control state. Goals and stored artifacts stay in the member store.
