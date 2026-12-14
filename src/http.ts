@@ -173,12 +173,12 @@ export function createPidaServer(options: HttpOptions) {
       if (
         options.serveDemo &&
         req.method === "GET" &&
-        ["/", "/app.js", "/studio.js", "/agents.js", "/fleet.js", "/workspace-layout.js", "/agent-workspace-controller.js", "/display.js", "/client.js", "/run-state.js", "/run-input.js", "/run-details.js", "/commands.js", "/composition.js", "/style.css", "/pida-client.js"].includes(path)
+        ["/", "/app.js", "/settings-flow.js", "/settings-web.js", "/studio.js", "/agents.js", "/fleet.js", "/workspace-layout.js", "/agent-workspace-controller.js", "/display.js", "/client.js", "/run-state.js", "/run-input.js", "/run-details.js", "/commands.js", "/composition.js", "/style.css", "/pida-client.js"].includes(path)
       ) {
         const file = path === "/" ? "index.html" : path.slice(1);
         const contents = await readFile(
           new URL(
-            ["/pida-client.js", "/client.js", "/workspace-layout.js", "/agent-workspace-controller.js", "/display.js"].includes(path)
+            ["/settings-flow.js", "/pida-client.js", "/client.js", "/workspace-layout.js", "/agent-workspace-controller.js", "/display.js"].includes(path)
               ? `./${path === "/pida-client.js" ? "client.js" : file}`
               : `../examples/web/${file}`,
             import.meta.url,
@@ -276,7 +276,7 @@ export function createPidaServer(options: HttpOptions) {
         if (!principal.permissions.includes("pida:agents")) throw new PidaError("FORBIDDEN", 403);
         const agents = options.agents;
         if (!agents) throw new PidaError("AGENTS_DISABLED", 404);
-        if (path === "/v1/agents" && req.method === "GET") { json(res, 200, { agents: agents.list(principal), personaSources: agents.listPersonaSources(principal) }); return; }
+        if (path === "/v1/agents" && req.method === "GET") { json(res, 200, { agents: agents.list(principal), providerRoutes: agents.overview(principal).providerRoutes, personaSources: agents.listPersonaSources(principal) }); return; }
         if (path === "/v1/agents/overview" && req.method === "GET") { json(res, 200, agents.overview(principal)); return; }
         if (path === "/v1/agents" && req.method === "POST") {
           const input = await body(req); keys(input, ["name", "role", "persona", "personaSourceId", "providerRef"]);
@@ -289,6 +289,11 @@ export function createPidaServer(options: HttpOptions) {
         const agentId = route[1]!, action = route[2];
         const agent = agents.get(agentId, principal);
         if (!action && req.method === "GET") { json(res, 200, agent); return; }
+        if (action === "rename" && req.method === "POST") {
+          const input = await body(req); keys(input,["name","expectedName"]);
+          if(typeof input.name!=="string"||typeof input.expectedName!=="string")throw new PidaError("INVALID_BODY",400);
+          json(res,200,agents.rename(agentId,principal,input.name,input.expectedName));return;
+        }
         if (action === "jobs" && req.method === "GET") { json(res, 200, { jobs: agents.jobs(agentId, principal) }); return; }
         if (action === "jobs" && req.method === "POST") {
           const input = await body(req); keys(input, ["input", "requestId", "parentJobId"]);
@@ -416,6 +421,17 @@ export function createPidaServer(options: HttpOptions) {
         if (!principal.permissions.includes("pida:configure"))
           throw new PidaError("FORBIDDEN", 403);
         if (options.connector && !(path === "/v1/provider" && req.method === "GET")) throw new PidaError("PROVIDER_HOST_MANAGED", 409);
+        if (path === "/v1/provider/diagnose" && req.method==="POST") {
+          if(!principal.permissions.includes("pida:agents"))throw new PidaError("FORBIDDEN",403);
+          const input=await body(req);keys(input,["id","revision"]);
+          json(res,200,await options.providerSettings.diagnose(input));return;
+        }
+        if (path === "/v1/provider/preferences" && (req.method === "GET" || req.method === "POST")) {
+          if (!principal.permissions.includes("pida:agents")) throw new PidaError("FORBIDDEN", 403);
+          json(res, 200, req.method === "GET" ? options.providerSettings.preferences()
+            : await options.providerSettings.updatePreferences(await body(req)));
+          return;
+        }
         if (path === "/v1/provider/chatgpt/login" && req.method === "POST") {
           keys(await body(req), []);
           json(res, 200, options.providerSettings.startChatGPT(principal.id)); return;

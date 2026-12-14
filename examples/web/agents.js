@@ -178,6 +178,13 @@ export function createAgents({ client }) {
     try {
       const result = await client.listAgents(); if (!connected || active !== generation) return;
       serviceAvailable = true; agents = result.agents; renderSources(result.personaSources);
+      const routes = $("agent-route");
+      if(routes){
+        const selected=routes.value;
+        const rows=[{id:"",model:"작업공간 기본 모델"},...(result.providerRoutes??[])];
+        routes.replaceChildren(...rows.map(r=>{const o=textNode("option",r.id?r.id+" · "+r.model:r.model);o.value=r.id;return o;}));
+        if(rows.some(r=>r.id===selected))routes.value=selected;
+      }
       if (!agents.some(a => a.id === selectedId)) { selectedId = agents[0]?.id; selectedJobId = undefined; personaDirty = false; }
       agent = agents.find(a => a.id === selectedId); renderAgents();
       await loadDetail(active);
@@ -213,7 +220,7 @@ export function createAgents({ client }) {
   $("agent-create-form").onsubmit = event => { event.preventDefault(); void mutate(async () => {
     const source = personaSources?.sources.find(source => source.id === $("agent-persona-source").value);
     if (personaSources && !source) { $("agent-error").textContent = "정체성·기억 연결을 선택하세요."; return; }
-    const created = await client.createAgent({ name: $("agent-name").value.trim(), role: $("agent-role").value.trim(),
+    const created = await client.createAgent({ ...($("agent-route")?.value ? {providerRef:$("agent-route").value}:{}), name: $("agent-name").value.trim(), role: $("agent-role").value.trim(),
       ...(!source || source.authority === "pida-local" ? { persona: $("agent-initial-persona").value.trim() } : {}),
       ...(source ? { personaSourceId: source.id } : {}) });
     selectedId = created.id; selectedJobId = undefined; personaDirty = false; sessionStorage.setItem("pida-agent", selectedId); $("agent-create-form").reset();

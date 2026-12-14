@@ -148,9 +148,12 @@ export class PidaClient {
   async waitAgentJobCommand(id: string, jobId: string, commandId: string, options: CommandWaitOptions = {}): Promise<Awaited<ReturnType<CommandManager["wait"]>>> { return this.commandWait(this.agentCommandPath(id, jobId, commandId), options); }
   async cancelAgentJobCommand(id: string, jobId: string, commandId: string): Promise<ReturnType<CommandManager["cancel"]>> { return (await this.request(this.agentCommandPath(id, jobId, commandId) + "/cancel", "POST", {})).json(); }
   async acknowledgeAgentJobCommandRecovery(id: string, jobId: string, commandId: string, input: { inspected: true }): Promise<{command: CommandView}> { return (await this.request(this.agentCommandPath(id, jobId, commandId) + "/recovery", "POST", input)).json(); }
-  async listAgents(): Promise<{ agents: AgentProfile[]; personaSources?: AgentPersonaSourceCatalogue }> { return (await this.request("/v1/agents")).json(); }
+  async listAgents(): Promise<{ agents: AgentProfile[]; providerRoutes?: {id:string;model:string}[]; personaSources?: AgentPersonaSourceCatalogue }> { return (await this.request("/v1/agents")).json(); }
   async getAgentOverview(): Promise<AgentOverview> { return (await this.request("/v1/agents/overview")).json(); }
   async createAgent(input: {name: string; role?: string; persona?: string; personaSourceId?: string; providerRef?: string}): Promise<AgentProfile> { return (await this.request("/v1/agents", "POST", input)).json(); }
+  async renameAgent(id:string,name:string,expectedName:string):Promise<AgentProfile> {
+    return (await this.request(this.agentPath(id)+"/rename","POST",{name,expectedName})).json();
+  }
   async getAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id))).json(); }
   async pauseAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id) + "/pause", "POST", {})).json(); }
   async resumeAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id) + "/resume", "POST", {})).json(); }
@@ -192,6 +195,15 @@ export class PidaClient {
   }
   async writeWorkspaceFile(path: string, content: string): Promise<{ checkpoint: string }> {
     return (await this.request("/v1/workbench/file", "POST", { path, content })).json();
+  }
+  async diagnoseRoute(id:string,revision:string):Promise<Awaited<ReturnType<import("./provider-settings.js").ProviderSettings["diagnose"]>>> {
+    return (await this.request("/v1/provider/diagnose","POST",{id,revision})).json();
+  }
+  async preferences(): Promise<ReturnType<import("./provider-settings.js").ProviderSettings["preferences"]>> {
+    return (await this.request("/v1/provider/preferences")).json();
+  }
+  async updatePreferences(input: Record<string, unknown>): Promise<Awaited<ReturnType<PidaClient["preferences"]>>> {
+    return (await this.request("/v1/provider/preferences", "POST", input)).json();
   }
   async getProviderSettings(): Promise<{
     provider: Record<string, unknown>;

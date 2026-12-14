@@ -32,14 +32,14 @@ export function createFleet({ client }) {
     button("관리 · 기억 · 복구", () => document.querySelector('[data-mode="agents"]').click()));
   panelPicker.onchange = () => controller.layout.focus(panelPicker.value);
   swapPicker.onchange = () => { if (swapPicker.value) controller.layout.swap(current(), swapPicker.value); };
-  const createDialog = el("dialog"), createForm = el("form"), name = el("input"), role = el("textarea"), source = select("Persona 출처"), createError = el("p");
+  const createDialog = el("dialog"), createForm = el("form"), name = el("input"), role = el("textarea"), source = select("Persona 출처"), route = select("모델 연결"), createError = el("p");
   name.required = true; name.maxLength = 100; name.setAttribute("aria-label", "에이전트 이름"); name.placeholder = "예: 코드 · 조사 · 운영";
   role.maxLength = 4000; role.setAttribute("aria-label", "역할"); role.placeholder = "에이전트 역할 (선택)";
   const createSubmit = el("button", "생성"); createSubmit.type = "submit";
-  createForm.append(el("h2", "에이전트 생성"), el("label", "이름"), name, el("label", "역할"), role, el("label", "Persona 출처"), source, createError, createSubmit, button("닫기", () => createDialog.close())); createDialog.append(createForm);
+  createForm.append(el("h2", "에이전트 생성"), el("label", "이름"), name, el("label", "역할"), role, el("label", "Persona 출처"), source, el("label","모델 연결"), route, createError, createSubmit, button("닫기", () => createDialog.close())); createDialog.append(createForm);
   createForm.onsubmit = async e => {
     e.preventDefault(); const c = controller, g = generation, target = current(); createSubmit.disabled = true;
-    try { const agent = await c.create({ name: name.value, role: role.value, personaSourceId: source.value });
+    try { const agent = await c.create({ name: name.value, role: role.value, personaSourceId: source.value, providerRef:route.value || undefined });
       if (g !== generation) return;
       if (c.layout.allPanes().some(p => p.id === target)) c.bind(target, { agentId: agent.id, view: "chat" });
       name.value = role.value = createError.textContent = ""; createDialog.close();
@@ -85,7 +85,7 @@ export function createFleet({ client }) {
     choices(n.view, Object.entries(viewLabels), p.binding.view);
     choices(n.job, [["", "최신 작업 따라가기"], ...(entry?.jobs ?? []).slice().reverse().map(j => [j.id, `${states[j.status]} · ${j.id.slice(0,8)}`])], p.binding.jobId);
     const age = job?.lastSignalAt ? Math.max(0, Math.floor((Date.now() - Date.parse(job.lastSignalAt)) / 1000)) : undefined;
-    n.status.textContent = entry ? `${entry.profile.name} · ${entry.profile.personaSourceId ?? "호스트 기본"} · ${admissionLabels[entry.admission]}${job ? ` | ${states[job.status]} · ${job.currentTool ?? ""} · 작업 ${job.id.slice(0,8)}${age !== undefined && job.status === "running" ? ` · 마지막 신호 ${age}초 전` : ""}` : " · 작업 없음"}` : "에이전트를 선택하거나 생성하세요.";
+    n.status.textContent = entry ? `${entry.profile.name} · ${entry.profile.providerRef ?? "기본 모델"} · ${entry.profile.personaSourceId ?? "호스트 기본"} · ${admissionLabels[entry.admission]}${job ? ` | ${states[job.status]} · ${job.currentTool ?? ""} · 작업 ${job.id.slice(0,8)}${age !== undefined && job.status === "running" ? ` · 마지막 신호 ${age}초 전` : ""}` : " · 작업 없음"}` : "에이전트를 선택하거나 생성하세요.";
     let text = "";
     if (p.binding.view === "chat") text = job ? `요청\n${job.input}\n\n응답\n${job.result?.text || job.latestText || "응답 대기 중"}` : "이 패널에서 지시한 작업과 응답을 표시합니다.";
     else if (p.binding.view === "activity") text = job?.activity.map(e => `${display?.formatClockKst?.(e.timestamp) ?? e.timestamp}  ${traceEventLabels[e.type] ?? e.type}${e.toolName ? " · " + e.toolName : ""}`).join("\n") || "관측된 실행 기록 없음 · KST";
@@ -144,6 +144,7 @@ export function createFleet({ client }) {
     }
     choices(panelPicker,c.layout.panes.map((p,i)=>[p.id,`${i+1} · ${c.entry(p.id)?.profile.name ?? "미연결"} · ${viewLabels[p.binding.view]}`]),current());
     choices(swapPicker,[["","자리 바꾸기"],...c.layout.data.tabs.flatMap(t=>paneList(t.root).filter(p=>p.id!==current()).map((p,i)=>[p.id,`${t.title} / ${c.entry(p.id)?.profile.name ?? "미연결"} ${i+1}`]))],"");
+    choices(route,[["","작업공간 기본 모델"],...(c.overview.providerRoutes??[]).map(r=>[r.id,r.id+" · "+r.model])],route.value);
     choices(source,c.overview.personaSources.sources.map(s=>[s.id,s.label]),source.value || c.overview.personaSources.defaultSourceId);
     splitH.disabled = splitV.disabled = c.layout.panes.length >= 4;
     toolbar.firstChild.disabled = c.layout.data.tabs.length >= 8;

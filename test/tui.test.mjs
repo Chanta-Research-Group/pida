@@ -162,3 +162,18 @@ test('actual Pi renderer/editor handles Korean paste, responsive panels, session
   view.stop();c.close();assert.ok(terminal.output.includes('\x1b[?1049h'));assert.ok(terminal.output.includes('\x1b[?1049l'));
   assert.equal(terminalText('safe\x1b]0;evil\x07\x1b[31mRED\x1b[0m\x00'), 'safeRED');
 });
+
+test("main TUI opens settings via Ctrl+K and preserves Korean draft on Escape",async t=>{
+  const terminal=new TerminalFixture();
+  const c=new TuiController({
+    preferences:async()=>({routes:[],resources:[],concurrency:3}),
+    getProviderSettings:async()=>({provider:{kind:"mock"}}),
+  });
+  const view=createTuiView(c,{terminal,workspace:"fixture",color:false});
+  t.after(()=>{view.stop();c.close();});view.start();
+  view.editor.setText("미전송 한글 초안");
+  terminal.input("\x0b");await delay(45);
+  assert.match(view.getScreenLines().map(stripTerminalSequences).join("\n"),/API 연결 추가/);
+  terminal.input("\x1b");await delay(45);
+  assert.equal(view.editor.getExpandedText(),"미전송 한글 초안");
+});

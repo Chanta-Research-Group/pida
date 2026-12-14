@@ -72,7 +72,7 @@ try {
   await page.locator("#prompt").fill("LOT-002의 현재 상태를 알려주세요");
   await page.getByRole("button", { name: "보내기", exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelector("#status").textContent === "완료",
+    () => document.querySelector("#status").textContent === "실행 완료",
   );
   assert.match(await page.locator("#messages").textContent(), /processing/);
   assert.ok((await page.locator("#trace li").count()) >= 6);
@@ -154,7 +154,7 @@ try {
   );
   await page.getByRole("button", { name: "중단", exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelector("#status").textContent === "중단됨",
+    () => document.querySelector("#status").textContent === "요청으로 중단됨",
   );
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "대화 삭제", exact: true }).click();
@@ -225,7 +225,7 @@ try {
   await page.locator("#prompt").fill("hello");
   await page.getByRole("button", { name: "보내기", exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelector("#status").textContent === "완료",
+    () => document.querySelector("#status").textContent === "실행 완료",
   );
   assert.match(await page.locator("#messages").textContent(), /OK/);
   await page.locator("#workspace-handoff").click();

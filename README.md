@@ -1,5 +1,7 @@
 # pida
 
+[시작 메뉴와 API 연결 설정](docs/OPERATOR-SETTINGS.ko.md) · Windows에서 `pida-menu.cmd` 실행 → Web UI 또는 TUI 선택 → **설정 및 운영** (Ctrl+K)
+
 An agent harness with persistent workspaces, tool execution and model connections.
 
 [Korean user guide](docs/USER-GUIDE.ko.md) | [CLI commands](docs/COMMANDS.md) | [Architecture](docs/ARCHITECTURE.md)

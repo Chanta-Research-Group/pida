@@ -3,6 +3,8 @@
 실행 파일은 `pida`다. 소스에서 빌드한 직후에는 `node dist/cli.js`로 대체할 수 있다.
 `pida help`, `pida --help`, `pida -h`로 아래 목록을 확인한다.
 
+[시작 메뉴와 설정 및 운영](OPERATOR-SETTINGS.ko.md)에서 화면별 사용법을 확인한다. `pida menu`의 기본 작업공간은 현재 폴더 아래 `my-agent`다.
+
 ## 문법과 변경 규칙
 
 - 기본 순서는 `pida 명령 [하위명령] 필수인자 [directory] [옵션]`이다. 단일 작업은 동사, 기능 묶음은 명사 뒤에 동사를 쓴다.
@@ -20,6 +22,7 @@
   pida terminal list [--json]                             List native programs without starting them
   pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
   pida init [directory]                                   Create config, private .env and sample tool
+  pida menu [directory]                                   Choose Web, TUI, server or diagnostics
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
   pida configure [directory] [--terminal | --no-open]     Configure the model provider
   pida start [directory] [--open]                         Serve web UI and API with saved conversations
