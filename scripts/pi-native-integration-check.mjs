@@ -30,7 +30,7 @@ for (let i = 0; i < args.length; i += 2) {
   if (!['--source', '--python', '--output'].includes(args[i]) || !args[i + 1]) throw new Error('Expected --source PATH, --python PATH and/or --output PATH');
   options[args[i].slice(2)] = args[i + 1];
 }
-const pin = { sourceCommit: 'a086f3470a87b98ed4bc690dfdfa572849e03949', sourceDigest: '393de8059fe833427711a2c9bf62bfffa8fd0688a9daa08354b80fd15be48ce8' };
+const pin = { sourceCommit: '4d2ce87e78ae10e9bd9206d65a07961249162498', sourceDigest: 'eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd' };
 const python = options.python ?? process.env.PIDA_TEST_PYTHON ?? execFileSync('python3', ['-I', '-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).trim();
 const sourceDirectory = resolve(options.source ?? join(root, '.pida-test-pix-source'));
 const output = resolve(options.output ?? join(root, '.pida-test-pi-native', randomUUID()));

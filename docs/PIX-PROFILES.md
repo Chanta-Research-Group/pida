@@ -17,11 +17,8 @@ different costs one normalized fitness score. Models do not grant permissions.
 
 ## Host setup
 
-Select the read-only PIX source at **`a0831bc0b34fd7feebfba928066b90b114ae531e`**
-(PR14). Engine 0.5.0 has the same 240 Python files and SHA-256
-`b4fef3bce21c49dd4ab700b6188bdef16f9813810718932b23029522609c7510`.
-This is a deliberate new profile pin; do not change the batch configuration's
-`3205d832...` commit merely because the source digest is equal.
+Select the read-only PIX source at **`4d2ce87e78ae10e9bd9206d65a07961249162498`**
+(0.5.2, 247 Python files). SHA-256 `eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd`. Use a clean, byte-preserving checkout without Python caches. Batch and OCEL use this same source.
 
 ```ts
 import { createPixProfileProcessPort, pixProfileBuild } from 'pida-core';
