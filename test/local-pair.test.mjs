@@ -192,3 +192,34 @@ test("dual CLI reads one JSON task and rejects malformed input before dispatch",
   assert.doesNotMatch(bad.err, /secret-invalid/);
   assert.equal(calls.length, 2);
 });
+
+test("single route needs no sibling and pending host validation can be cancelled", {timeout:5000}, async t => {
+  const {dir, config, save, calls} = await fixture(t);
+  config.agentProviders.pop();
+  save();
+  const control = new AbortController();
+  const result = await runLocalPair(dir, {...options, signal:control.signal,
+    validateEvidence: (_, signal) => {
+      queueMicrotask(() => control.abort());
+      t.after(() => assert.equal(signal.aborted, true));
+      return new Promise(() => {});
+    }}, {...task, mode:"cpu"});
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.attempts[0].status, "cancelled");
+  assert.equal(calls.length, 1);
+  const rules = await runLocalPair(dir, {...options, signal:control.signal},
+    {mode:"rules",where:{item:"B"},rows:[{id:"r",fields:{item:"B"}}]});
+  assert.equal(rules.status,"cancelled");
+});
+
+test("a stalled validator has a deadline and does not yield evidence", {timeout:5000}, async t => {
+  const {dir, calls} = await fixture(t);
+  let entered = false;
+  const result = await runLocalPair(dir, {...options, timeoutMs:500,
+    validateEvidence: () => { entered = true; return new Promise(() => {}); }
+  }, {...task, mode:"npu"});
+  assert.ok(entered);
+  assert.equal(result.attempts[0].status, "timeout");
+  assert.equal(result.status, "abstained");
+  assert.equal(calls.length, 1);
+});
