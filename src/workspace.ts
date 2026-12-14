@@ -29,7 +29,7 @@ import { nativeProvider, validateNativeProvider, type NativeProviderConfig } fro
 import { ChatGPTCredentialStore } from "./chatgpt-auth.js";
 import {
   ProviderSettings,
-  providerEnvironment,
+  agentEnvironment, providerEnvironment,
   providerLabel,
 } from "./provider-settings.js";
 import {
@@ -107,7 +107,9 @@ const configSchema = Type.Object(
     agentProviders: Type.Optional(Type.Array(Type.Object({
       id: Type.String({ pattern: "^[a-z][a-z0-9._-]{0,63}$" }),
       provider: endpointSchema,
+      toolMode: Type.Optional(Type.Union([Type.Literal("chat"), Type.Literal("read")])),
     }, { additionalProperties: false }), { maxItems: 32 })),
+    disabledResources: Type.Optional(Type.Array(Type.String({maxLength: 4096}), {uniqueItems:true, maxItems:512})),
     tools: Type.Object(
       {
         directory: Type.String({ minLength: 1 }),
@@ -159,7 +161,8 @@ export interface WorkspaceConfig {
     | { kind: "mock" }
     | NativeProviderConfig
     | ({ kind: "endpoint" } & Omit<EndpointConfig, "id">);
-  agentProviders?: { id: string; provider: { kind: "endpoint" } & Omit<EndpointConfig, "id"> }[];
+  agentProviders?: { id: string; toolMode?: "chat" | "read"; provider: { kind: "endpoint" } & Omit<EndpointConfig, "id"> }[];
+  disabledResources?: string[];
   tools: { directory: string; enabled: string[] };
   programs?: ProgramRegistration[];
   providerConnector?: ProviderConnectorConfig;
@@ -297,6 +300,7 @@ export function workspaceEnvironment(directory: string): NodeJS.ProcessEnv {
     ...process.env,
   };
 }
+const sampleToolSource = 'import { lotStatusTool } from "pida-core";\nexport default lotStatusTool;\n';
 export function initWorkspace(directory: string): void {
   const root = resolve(directory);
   mkdirSync(root, { recursive: true });
@@ -323,7 +327,7 @@ export function initWorkspace(directory: string): void {
   );
   writeFileSync(
     join(root, "tools/lot-status.mjs"),
-    'import { lotStatusTool } from "pida-core";\nexport default lotStatusTool;\n',
+    sampleToolSource,
     { flag: "wx" },
   );
   writeFileSync(
@@ -399,7 +403,11 @@ export async function loadWorkspaceTools(
 }
 const importedToolSources = new Map<string, { revision: string; url: string }>();
 async function importApprovedModule(path: string) {
-  const revision = compositionRevision(readFileSync(path, "utf8")), url = pathToFileURL(path).href;
+  const source = readFileSync(path, "utf8");
+  // An external workspace need not have its own installation of pida-core.
+  // Only the unchanged, approved demo module resolves to the bundled tool.
+  if (source.replace(/\r\n/g, "\n") === sampleToolSource) return (await import("./tools.js")).lotStatusTool;
+  const revision = compositionRevision(source), url = pathToFileURL(path).href;
   const previous = importedToolSources.get(url);
   // The initial import keeps legacy object identity. A changed source gets a new Node module identity.
   const selected = previous?.revision === revision ? previous.url : previous ? `${url}?pida_revision=${revision}` : url;
@@ -457,9 +465,29 @@ export interface CreateWorkspaceOptions {
   onCloseError?(error: unknown): void;
 }
 
+// Preserve host declarations while disabling selected resources across restarts.
+export function resourceList(config: WorkspaceConfig) {
+  const ids = [
+    ...config.tools.enabled.map(id => "tool/" + id),
+    ...(config.skills ?? []).map(id => "skill/" + id),
+    ...(config.mcp?.servers ?? []).map(s => "mcp/" + s.id),
+    ...(config.codingPacks ?? []).map(id => "pack/" + id),
+  ];
+  return ids.map(id => ({id, enabled: !config.disabledResources?.includes(id)}));
+}
+function effectiveConfig(raw: WorkspaceConfig): WorkspaceConfig {
+  if (!raw.disabledResources?.length) return raw;
+  const config = structuredClone(raw), disabled = new Set(raw.disabledResources);
+  config.tools.enabled = config.tools.enabled.filter(id => !disabled.has("tool/" + id));
+  if (config.skills) config.skills = config.skills.filter(id => !disabled.has("skill/" + id));
+  if (config.mcp) config.mcp.servers = config.mcp.servers.filter(s => !disabled.has("mcp/" + s.id));
+  if (config.codingPacks) config.codingPacks = config.codingPacks.filter(id => !disabled.has("pack/" + id));
+  return config;
+}
+
 export async function createWorkspace(directory: string, options: CreateWorkspaceOptions = {}) {
   const executionPolicy = options.executionPolicy === undefined ? undefined : validateExecutionPolicy(options.executionPolicy);
-  const root = resolve(directory), config = readConfig(root), env = providerEnvironment(root, config);
+  const root = resolve(directory), rawConfig = readConfig(root), config = effectiveConfig(rawConfig), env = providerEnvironment(root, config);
   const repositoryProfile = options.repositoryProfile === undefined ? undefined : validateRepositoryProfileCapability(options.repositoryProfile);
   if (repositoryProfile) {
     const registration = config.programs?.[0];
@@ -573,12 +601,14 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
     let agents: AgentSupervisor | undefined;
     // Provider settings may change at idle. Other capability changes require a workspace restart,
     // so a newly created agent never silently mixes new configuration with old activated tools.
-    const capabilityConfig = (value: WorkspaceConfig) => { const { provider: _provider, providerConnector: _connector, ...rest } = value; return rest; };
+    const capabilityConfig = (value: WorkspaceConfig) => { const { provider: _provider, providerConnector: _connector, agentProviders: _routes, ...rest } = value; return rest; };
     const toolSources = (selected: WorkspaceConfig) => selected.tools.enabled.map(file => ({ file, digest: compositionRevision(readFileSync(approvedToolPath(root, selected, file), "utf8")) }));
     const initialToolSources = toolSources(config);
     const capabilityRevision = compositionRevision({ config: capabilityConfig(config), extensions: extensionRevisions, toolSources: initialToolSources });
     const activeConfig = () => {
-      const selected = readConfig(root);
+      const selected = effectiveConfig(readConfig(root));
+      if (compositionRevision(selected.agentProviders ?? []) !== compositionRevision(config.agentProviders ?? []))
+        throw new PidaError("WORKSPACE_RESTART_REQUIRED", 409);
       if (compositionRevision({ config: capabilityConfig(selected), extensions: extensionRevisions, toolSources: toolSources(selected) }) !== capabilityRevision)
         throw new PidaError("WORKSPACE_RESTART_REQUIRED", 409);
       return selected;
@@ -597,14 +627,15 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
       return () => { projectBusy = false; };
     } : undefined;
     let connectorManifest: Awaited<ReturnType<typeof loadProviderConnector>>["manifest"] | undefined;
-    const routes = (config.agentProviders ?? []).map(({id, provider}) => ({
-      id, model: provider.modelId, revision: compositionRevision(provider),
-    }));
+    const routeSummary = ({id,provider,toolMode}:NonNullable<WorkspaceConfig["agentProviders"]>[number]) => ({
+      id, model:provider.modelId, revision:compositionRevision(toolMode ? {provider,toolMode} : provider)
+    });
+    const routes = (config.agentProviders ?? []).map(routeSummary);
     function selectConfig(profile?: AgentProfile): WorkspaceConfig {
       const current = activeConfig();
       if (!profile?.providerRef) return current;
       const route = current.agentProviders?.find(r => r.id === profile.providerRef);
-      if (!route || current.providerConnector || compositionRevision(route.provider) !== profile.providerRevision)
+      if (!route || current.providerConnector || routeSummary(route).revision !== profile.providerRevision)
         throw new PidaError("AGENT_PROVIDER_CHANGED", 409);
       return { ...current, provider: route.provider };
     }
@@ -613,7 +644,7 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
       try {
         owner.controller.signal.throwIfAborted();
         const selected = selectConfig(profile);
-        const selectedEnv = profile?.providerRef ? workspaceEnvironment(root) : providerEnvironment(root, selected);
+        const selectedEnv = profile?.providerRef ? agentEnvironment(root, selected, profile.providerRef) : providerEnvironment(root, selected);
         const connector = selected.providerConnector ? await loadProviderConnector(root, selected.providerConnector, selectedEnv) : undefined;
         if (!profile) connectorManifest = connector?.manifest;
         const provider = connector?.provider ?? (selected.provider.kind === "mock" ? mockProvider : selected.provider.kind === "native"
@@ -646,7 +677,8 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
         const profileOptions = await options.processProfiles?.({ agentId, role: roleId, principal, workspaceId: root, runtime: () => created });
         const profiles = profileOptions ? new ProcessProfileAnalysis({ ...profileOptions, agentId,
           directory: join(inside(root, config.stateDir), "process-profiles", agentId) }) : undefined;
-        const contributions: ToolContribution[] = [
+        const mode = selected.agentProviders?.find(r=>r.id===profile?.providerRef)?.toolMode;
+        const availableTools: ToolContribution[] = [
           ...workspaceExtensions.inventory.map(entry => ({ source: entry.id, scope: entry.scope, tools: workspaceExtensions.tools.filter(t => entry.tools.includes(t.name)) })),
           ...agentExtensions.inventory.map(entry => ({ source: entry.id, scope: entry.scope, tools: agentExtensions.tools.filter(t => entry.tools.includes(t.name)) })),
           { source: "workbench", scope: "agent", tools: area?.tools() ?? [] },
@@ -666,6 +698,9 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
             ] },
           ] : []),
         ];
+        // Limit advertised tools as well as the runtime's actual callable set.
+        const contributions = !mode ? availableTools : availableTools.map(group=>({...group,
+          tools:mode==="chat"?[]:group.tools.filter(t=>t.effect==="read" && principal.permissions.includes(t.permission))}));
         const evidenceLimits = [
           ...(project ? ["HOST_PROJECT_ARTIFACTS_NOT_CAPTURED", ...(config.project?.trustedHost ? ["HOST_SHELL_IS_NOT_SANDBOXED"] : [])] : []),
           ...(project?.commands ? ["COMMAND_RANGE_EXIT_NOT_VERIFIED", "COMMAND_ADMISSION_IS_NOT_COMPLETION"] : []),
@@ -678,8 +713,8 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
           workspaceDir: root, storageDir: profile ? join(agentDirectory, "agents", profile.id, "runtime") : inside(root, config.stateDir),
           workSurface: new WorkSurface(join(profile ? join(agentDirectory, "agents", profile.id, "runtime") : inside(root, config.stateDir), "work-reviews"), area, projectView),
           instructionRoot: config.project?.enabled ? resolve(root, config.project.root) : undefined,
-          skillPaths: config.skills?.map(path => inside(root, path)), skills: packs.skills,
-          tools, acquireRunLease, codemode: config.codemode,
+          skillPaths: mode === "chat" ? [] : config.skills?.map(path => inside(root, path)), skills: mode === "chat" ? [] : packs.skills,
+          tools, acquireRunLease, codemode: mode ? undefined : config.codemode,
           authorize: ({ toolName }) => {
             const tool = tools.find(item => item.name === toolName);
             if (tool && tool.effect !== "read" && toolName !== "project_command_cancel") project?.commands?.assertCanMutate();
@@ -689,8 +724,8 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
           personaProvider: persona,
           ...(project ? { singleWriter: true } : {}), evidenceLimits,
           ...(area || profile ? { maxTurns: 24, maxToolCalls: 48, maxRunMs: 180_000 } : {}), ...config.runtime, ...(executionPolicy ? executionRuntimeBounds(executionPolicy) : {}),
-          systemPrompt: config.systemPrompt + (profile ? "\n\nAgent role: " + profile.role : "") + (area ? "\n\n" + workbenchPrompt : "") + packs.prompt + (project ? "\n\n" + project.prompt : "")
-            + (profile && store ? "\nUse agent_memory_recall for prior information. Record meaningful changes to understanding with agent_memory_transition and sourced experience with agent_memory_remember. Persona edits belong to the owner. A job status is not an information-state transition." : ""),
+          systemPrompt: config.systemPrompt + (profile ? "\n\nAgent role: " + profile.role : "") + (mode ? "" : (area ? "\n\n" + workbenchPrompt : "") + packs.prompt + (project ? "\n\n" + project.prompt : ""))
+            + (!mode && profile && store ? "\nUse agent_memory_recall for prior information. Record meaningful changes to understanding with agent_memory_transition and sourced experience with agent_memory_remember. Persona edits belong to the owner. A job status is not an information-state transition." : ""),
         });
         const closeRuntime = created.close.bind(created);
         owner.add(closeRuntime);
@@ -764,7 +799,16 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
       configureMainProvider(provider, info); providerGeneration++;
       const main = inventories.get("main"); if (main) main.revision = activeRevisionOf(readConfig(root));
     };
-    const settings = new ProviderSettings(root, runtime);
+    const settings = new ProviderSettings(root, runtime, executionPolicy || repositoryProfile || options.nativeCredentials ? undefined : {
+      initial: rawConfig,
+      profiles: () => agents?.list(principal) ?? [],
+      routesChanged: next => {
+        config.agentProviders = next;
+        const main = inventories.get("main");
+        if(main) main.revision = activeRevisionOf(readConfig(root));
+        routes.splice(0, routes.length, ...next.map(routeSummary));
+      },
+    });
     lifetime.add(() => settings.close());
     const server = createPidaServer({
       providerSettings: settings, agents,
@@ -797,11 +841,11 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
       else process.stderr.write("Pida: workspace cleanup failed; await workspace.close() for details.\n");
     }); });
     const getComposition = () => {
-      const selected = readConfig(root), configuredRevision = revisionOf(selected);
+      const selected = effectiveConfig(readConfig(root)), configuredRevision = revisionOf(selected);
       const mcpInventory = mcp?.inventory(principal) ?? [];
       return {
         configuredRevision,
-        restartRequired: compositionRevision({ config: capabilityConfig(selected), extensions: extensionRevisions, toolSources: toolSources(selected) }) !== capabilityRevision || mcpInventory.some(server => server.restartRequired),
+        restartRequired: compositionRevision(selected.agentProviders ?? []) !== compositionRevision(config.agentProviders ?? []) || compositionRevision({ config: capabilityConfig(selected), extensions: extensionRevisions, toolSources: toolSources(selected) }) !== capabilityRevision || mcpInventory.some(server => server.restartRequired),
         active: structuredClone([...inventories.entries()].map(([agentId, value]) => ({ agentId, ...value }))),
         mcp: mcpInventory,
       };

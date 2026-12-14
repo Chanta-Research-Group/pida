@@ -1,3 +1,4 @@
+import { terminalSettings } from "./settings-tui.js";
 import {
   Box, Editor, HStack, MouseRegion, ProcessTerminal, ScrollView, SelectList, Text, TuiAltScreen, VStack,
   isKeyRelease, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth,
@@ -175,10 +176,13 @@ export function createTuiView(controller: TuiController, options: { terminal?: T
     const usage = session?.context?.percent == null ? "" : ` · 컨텍스트 ${session.context.percent.toFixed(0)}%`;
     status.setText(`${state.draftBinding ? "고정 " + singleLine(state.draftBinding.path, 80) + (state.draftBinding.kind === "source-range" ? `:${state.draftBinding.range.startLine}-${state.draftBinding.range.endLine}` : "") + " · " : ""}${state.connected ? signals.phase : colors.bad("연결 끊김 · 표시된 상태는 마지막 관측")}${usage}${state.traceGap ? " · 실행 기록 일부" : ""}\n` + colors.dim(singleLine(state.notice, 300)));
     inputTitle.setText(colors.accent(session?.running ? "지시 입력 · F1에서 추가 지시 / 후속 요청 선택" : "요청 입력 · 목표 + 완료 조건"));
-    footer.setText(colors.dim(guided ? "Enter 보내기 · F1 메뉴 · Ctrl+C 중단 · Ctrl+D 분리" : "F1 메뉴 · F7 개요 · F8 안내 · Ctrl+C 중단 · Ctrl+D 분리"));
+    footer.setText(colors.dim(guided ? "Enter 보내기 · F1 메뉴 · Ctrl+K 설정 · Ctrl+C 중단 · Ctrl+D 분리" : "F1 메뉴 · F7 개요 · F8 안내 · Ctrl+C 중단 · Ctrl+D 분리"));
     tui.requestRender();
   };
   controller.onChange = () => update(controller.state);
+  const settings = terminalSettings(tui,controller.client,colors,handle=>{overlay=handle;},()=>{
+    tui.setFocus(editor); void controller.submit("/refresh");
+  });
   const dismiss = () => { overlay?.hide(); overlay = undefined; tui.setFocus(editor); tui.requestRender(); };
   const choose = (title: string, items: SelectItem[], onSelect: (item: SelectItem) => void) => {
     overlay?.hide();
@@ -203,10 +207,11 @@ export function createTuiView(controller: TuiController, options: { terminal?: T
   controller.onOverview = () => { controller.state.panel = undefined; overviewSelected = !overviewSelected; update(controller.state); };
   controller.onDensity = () => { guided = !guided; update(controller.state); };
   controller.onRestoreDraft = text => { if (!editor.getExpandedText()) editor.setText(text); tui.requestRender(); };
-  controller.onMenu = () => choose("기능 메뉴 · 명령을 외울 필요 없이 선택하세요", terminalCommands.filter(([name]) => !["menu", "resume", "read"].includes(name)).map(([name, description]) => {
+  controller.onMenu = () => choose("기능 메뉴 · 명령을 외울 필요 없이 선택하세요", [...terminalCommands.filter(([name]) => !["menu", "resume", "read"].includes(name)).map(([name, description]) => {
     const fKey = menuFKeys[name];
     return { value: name, label: description, description: fKey ? `${fKey} · /${name}` : `/${name}` };
-  }), item => {
+  }), {value:"settings",label:"설정 및 운영",description:"Ctrl+K · API · 팀 · 기억"}], item => {
+    if(item.value==="settings"){settings.open();return;}
     if (item.value === "steer" || item.value === "followup") {
       // Preserve any draft; choosing a destination does not submit it.
       const draft = editor.getExpandedText().replace(/^\/(?:steer|followup)\s*/, "");
@@ -221,6 +226,8 @@ export function createTuiView(controller: TuiController, options: { terminal?: T
   };
   tui.addInputListener(data => {
     if (isKeyRelease(data)) return { consume: true };
+    if(settings.active) return;
+    if(!overlay && matchesKey(data,"ctrl+k")){ settings.open(); return {consume:true}; }
     if (matchesKey(data, "ctrl+d")) { controller.onQuit(); return { consume: true }; }
     if (matchesKey(data, "ctrl+c")) { if (overlay) { overlay.hide(); overlay = undefined; tui.setFocus(editor); } else if (controller.state.session?.running || controller.state.submitting) void controller.submit("/stop"); else editor.setText(""); tui.requestRender(); return { consume: true }; }
     if (overlay) return;
@@ -231,7 +238,7 @@ export function createTuiView(controller: TuiController, options: { terminal?: T
     if (matchesKey(data, "escape") && (panelVisible || overviewSelected) && !editor.isShowingAutocomplete()) { overviewSelected = false; void controller.submit("/back"); return { consume: true }; }
   });
   tui.setFocus(editor); update(controller.state);
-  return { tui, editor, update, terminal, getScreenLines: () => tui.getScreenLines(), start: () => tui.start(), stop: () => { overlay?.hide(); tui.stop(); } };
+  return { tui, editor, update, terminal, getScreenLines: () => tui.getScreenLines(), start: () => tui.start(), stop: () => { settings.stop(); overlay?.hide(); tui.stop(); } };
 }
 
 export async function runTerminal(options: { client: PidaClient; workspace: string; target?: string; sessionId?: string; newSession?: boolean; openWeb: (id: string) => Promise<void> }) {

@@ -21,7 +21,8 @@ test("CLI help, command dispatch and published command reference stay aligned", 
     assert.doesNotMatch(form, /\[(?:dir|workspace|workspace-directory)\]|--[\w-]*[_A-Z]/);
   }
   const options = text => new Set(text.match(/--[a-z][a-z0-9-]*/g) ?? []);
-  const handler = source.slice(source.indexOf("async function main()"));
+  const handler = source.slice(source.indexOf("async function main("));
+  assert.ok(handler.includes("switch (command)"));
   const declared = options(help);
   for (const flag of options(handler)) assert.ok(declared.has(flag), "Undocumented option " + flag);
 });
@@ -36,4 +37,8 @@ test("documented forms include literal subcommands selected by the dispatcher", 
       assert.ok(doc.includes(form), "Missing usage for " + form.trim());
     }
   }
+});
+
+test("interactive menu rejects invalid arguments before opening a workspace", () => {
+  assert.throws(() => execFileSync(process.execPath, ["dist/cli.js", "menu", "--unknown"], {stdio:"pipe"}), /Use pida menu/);
 });

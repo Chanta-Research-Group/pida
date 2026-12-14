@@ -79,6 +79,7 @@ function controls() {
   $("connection-state").textContent = connected ? "connected" : "offline";
   $("footer-state").textContent = !connected ? "연결 대기" : sessionUnavailable ? "세션 미확인 · 명령 관리 가능" : running || remoteRunning ? "실행 중" : "작업 공간 연결됨";
   $("composer-state").textContent = !sessionId ? "새 대화를 시작하세요" : sessionUnavailable ? "세션 미확인 · 새로고침 후 대화를 재개하세요" : running || remoteRunning ? "작업을 수행하고 있습니다" : "준비됨";
+  $("guided-setup").disabled = $("manage-workspace").disabled = !connected || $("provider-settings").hidden;
   $("open-settings").disabled = !connected || ($("provider-settings").hidden && !composition.available);
   $("toggle-sessions").disabled = !connected;
   $("toggle-inspector").disabled = !connected;
@@ -855,7 +856,7 @@ $("prompt").onkeydown = e => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && !$("send").disabled) { e.preventDefault(); $("form").requestSubmit(); }
 };
 document.addEventListener("keydown", e => {
-  if (e.isComposing || $("settings-dialog").open) return;
+  if (e.isComposing || $("settings-dialog").open || document.querySelector(".ops-dialog[open]")) return;
   if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyN" && !$("new-session").disabled) { e.preventDefault(); $("new-session").click(); }
   if (e.key === "Escape") { setDrawer("sessions", false); setDrawer("inspector", false); }
 });
@@ -885,3 +886,27 @@ controls();
 consumeLaunch();
 window.addEventListener("hashchange", consumeLaunch);
 
+
+let operating=false;
+$("guided-setup").onclick=()=>{$("settings-dialog").close();$("manage-workspace").click();};
+$("manage-workspace").onclick=async()=>{
+  if(operating || !connected)return;
+  operating=true;
+  try{
+    const {showSettings}=await import("/settings-web.js");
+    await showSettings(client);
+    if(!connected)return;
+    const info=await client.getInfo();
+    $("model").textContent=info.provider.mode+" · "+info.provider.model;
+    $("mock-note").hidden=info.provider.mode!=="mock";
+    await loadProviderSettings();
+    await composition.refresh();
+    if(!$("agents-refresh").disabled)$("agents-refresh").click();
+  }catch(e){$("error").textContent=explainError(e.code);}
+  finally{operating=false;controls();}
+};
+document.addEventListener("keydown",e=>{
+  if(e.ctrlKey && e.key.toLowerCase()==="k" && !e.isComposing && !document.querySelector("dialog[open]") && !$("manage-workspace").disabled){
+    e.preventDefault();$("manage-workspace").click();
+  }
+});

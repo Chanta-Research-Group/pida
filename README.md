@@ -1,4 +1,6 @@
-# pida-core 0.8.18-standalone.1
+# pida-core 0.8.19-standalone.1
+
+[시작 메뉴와 API 연결 설정](docs/OPERATOR-SETTINGS.ko.md) · Windows에서 `pida-menu.cmd` 실행 → Web UI 또는 TUI 선택 → **설정 및 운영** (Ctrl+K)
 
 Pi 기반의 독립형 에이전트 실행 환경입니다. 기본 설정은 모의 모델과 pida의 로컬 메모리를 사용합니다. 세션, HTTP API, CLI, 웹 UI, 워크벤치, 권한 검사, 실행 이력과 명시적으로 등록한 도구를 지원합니다.
 
@@ -24,7 +26,7 @@ Ctrl+G 다음에 숫자를 눌러 전환하고 z로 확대한다. [설치와 단
 Git 번들을 받은 경우 파일이 있는 디렉터리에서 다음 명령으로 새 저장소를 만듭니다. 번들 복제 후 origin은 로컬 파일을 가리킵니다. 원격을 제거한 뒤 사내에 생성한 빈 저장소를 연결할 수 있습니다. ZIP으로 받은 경우 압축을 풀고 소스 루트에서 시작합니다.
 
 ```powershell
-git clone ./pida-0.8.18-standalone.1.bundle pida-standalone
+git clone ./pida-0.8.19-standalone.1.bundle pida-standalone
 cd pida-standalone
 git remote remove origin
 git rev-list --all --count

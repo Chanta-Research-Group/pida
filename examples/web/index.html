@@ -19,6 +19,7 @@
       <div class="app-actions">
         <button id="toggle-sessions" class="mobile-control" aria-controls="session-navigation" aria-expanded="false" disabled>대화 목록</button>
         <button id="toggle-inspector" class="inspector-control" aria-controls="inspector" aria-expanded="false" disabled>작업 패널</button>
+        <button id="manage-workspace" class="quiet" title="Ctrl+K" disabled>설정 및 운영</button>
         <button id="open-settings" class="quiet" disabled><span aria-hidden="true">⚙</span> 모델 설정</button>
         <span id="connection-state" class="connection-state">offline</span>
       </div>
@@ -133,6 +134,7 @@
         <details class="agent-create"><summary>＋ 에이전트 만들기</summary><form id="agent-create-form">
           <label for="agent-name">이름</label><input id="agent-name" required maxlength="100" autocomplete="off" />
           <label for="agent-role">역할</label><input id="agent-role" maxlength="500" autocomplete="off" />
+          <label for="agent-route">모델 연결</label><select id="agent-route"><option value="">작업공간 기본 모델</option></select>
           <label for="agent-persona-source">정체성·기억 연결</label><select id="agent-persona-source" aria-describedby="agent-persona-source-hint"><option value="">연결 목록 확인 중</option></select>
           <p id="agent-persona-source-hint" class="field-hint">호스트가 제공한 연결 중에서 선택합니다.</p>
           <label for="agent-initial-persona">페르소나 · 작업 원칙</label><textarea id="agent-initial-persona" rows="4" maxlength="8000"></textarea>
@@ -169,6 +171,7 @@
     <footer class="status-bar"><span><span class="status-dot" aria-hidden="true"></span> <span id="footer-state">연결 대기</span></span><span class="footer-shortcuts"><span class="footer-shortcut" data-mode="workspace">Alt+N 새 대화 · Ctrl+Enter 보내기 · Esc 패널 닫기</span><span class="footer-shortcut" data-mode="studio">Ctrl+Enter 보내기</span><span class="footer-shortcut" data-mode="fleet">Ctrl+Enter 보내기 · Alt+Z 확대 · Alt+] 다음 패널</span></span></footer>
   </main>
   <dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-heading"><div><span class="section-label">설정</span><h2 id="settings-title">모델 · 실행 구성</h2></div><button id="close-settings" class="quiet" aria-label="설정 닫기">닫기 <kbd>Esc</kbd></button></div>
+    <button id="guided-setup" class="quiet" type="button">설정 및 운영 열기 · 에이전트별 API 연결 / 팀 설정</button>
     <details id="composition-settings" class="composition-panel" hidden><summary>실제 적용 구성 · 도구 · MCP</summary><div class="composition-toolbar"><span id="composition-status" role="status" aria-live="polite"></span><button id="composition-refresh" type="button" class="quiet">상태 새로고침</button></div><div id="composition-content"></div></details>
     <details id="provider-settings" class="settings" open><summary>모델 연결 · 설정</summary>
           <p id="provider-managed" class="notice" hidden></p>

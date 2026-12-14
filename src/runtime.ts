@@ -1469,7 +1469,8 @@ export class PidaRuntime {
       run.abort.signal.throwIfAborted();
       if (!handoff) return { sessionId: id, compacted: true };
       // Include the summary AND retained recent messages. Omitting the latter loses recent requirements.
-      const history = JSON.stringify(record.pi.messages.map(message => "content" in message && Array.isArray(message.content) ? { ...message, content: message.content.filter(block => block.type !== "thinking") } : message), (key, value) => key === "usage" || key === "cost" ? undefined : value);
+      // The destination creates its own system prompt. Do not duplicate the old tool catalog in user-visible history.
+      const history = JSON.stringify(record.pi.messages.filter(message => message.role !== "system").map(message => "content" in message && Array.isArray(message.content) ? { ...message, content: message.content.filter(block => block.type !== "thinking") } : message), (key, value) => key === "usage" || key === "cost" ? undefined : value);
       const window = record.pi.model?.contextWindow ?? 8192;
       if (history.length > window * 2) throw new PidaError("HANDOFF_TOO_LARGE", 400);
       target = (await this.createSession(principal)).sessionId;

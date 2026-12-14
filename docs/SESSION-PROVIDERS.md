@@ -1,6 +1,10 @@
 # 에이전트 세션별 모델 선택
 
-작업공간의 pida.config.json에 선택 항목 agentProviders를 추가한 뒤 서버를 재시작한다.
+Web의 **설정 및 운영** 또는 TUI의 **Ctrl+K → API 연결 추가 → 에이전트 연결로 저장**을 사용한다. 저장 후 새 에이전트에서 바로 선택할 수 있다. [사용 순서와 권한](OPERATOR-SETTINGS.ko.md)을 참고한다.
+
+## 호스트가 사전 등록하는 경우
+
+호스트가 직접 관리하려면 작업공간의 pida.config.json에 agentProviders를 추가한 뒤 서버를 재시작한다.
 아래는 로컬에 두 OpenAI 호환 서버가 별도로 실행 중일 때의 설정 예시다. 실제 포트와 모델 ID로 바꿔야 한다.
 
 ```json
