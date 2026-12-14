@@ -17,6 +17,7 @@
 
 ```text
   pida help                                               Show this guide (--help or -h)
+  pida dual CPU_ID NPU_ID [directory]                     Run a local inference pair from JSON stdin
   pida harness new PROFILE                                Start external analysis from stdin
   pida harness resume PROFILE REF                         Continue external analysis from stdin
   pida init [directory]                                   Create config, private .env and sample tool
@@ -81,3 +82,98 @@ Ctrl+C는 현재 CLI로 전달한다. 창이 좁아지면 세로로 배치하고
 - 패널을 닫으면 해당 프로세스에 종료를 요청한다. 외부 서비스와 자손 프로세스 종료는 보장하지 않는다. 종료 후 재접속, 자동 승인, 마우스 연동, 그래픽 출력은 지원하지 않는다. 중단된 대화를 복원하려면 각 CLI의 세션 기능을 사용한다.
 - 입력과 화면은 Pida 위임 기록에 복사하지 않는다. 각 CLI 자체의 인증과 기록 정책은 적용된다.
 - 이 모드는 선택 의존성 node-pty가 필요하다. Linux에서 네이티브 모듈을 빌드하려면 Node 헤더, Python 및 C++ 빌드 도구가 필요할 수 있다. 설치 후 `npm rebuild node-pty`로 다시 빌드한다. 검증 환경은 Linux와 Node 24다.
+
+## CPU와 NPU에 연결한 두 모델 사용
+
+각 모델을 실제 장치에 고정해서 별도 추론 서버로 먼저 실행한다. [세션 모델 설정](SESSION-PROVIDERS.md)의
+`agentProviders` 예시에서 `local-a`에 CPU 서버, `local-b`에 NPU 서버의 주소와 실제 모델 ID를 넣는다.
+포트는 예시다. 두 포트에 같은 모델을 올리거나 한 서버에서 서로 다른 모델 ID를 제공할 수도 있다.
+장치 배치와 가속기에서 CPU로의 대체 실행 여부는 서버에서 확인한다.
+
+`pida dual local-a local-b ./my-agent`는 첫 번째 ID를 CPU, 두 번째를 NPU로 사용한다.
+표준 입력으로 UTF-8 JSON 한 건을 받고 표준 출력으로 JSON 한 건을 돌려준다. 예를 들어
+Windows PowerShell에서 다음과 같이 실행한다.
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$task = @{
+  mode = 'parallel'
+  cpu = '다음 메모를 한 줄로 요약하세요. 오전에 점검했고 필터 교체는 내일 진행합니다.'
+  npu = '다음 메모에서 후속 작업과 기한을 추출하세요. 오전에 점검했고 필터 교체는 내일 진행합니다.'
+}
+$task | ConvertTo-Json -Compress | node dist/cli.js dual local-a local-b ./my-agent
+```
+
+두 요청을 함께 시작한다. 각 서버는 자신에게 지정한 입력만 받는다. CLI는 양쪽이 끝난 뒤
+`cpu`와 `npu`에 각각 `text`와 `attempt`를 반환한다. 한쪽이 실패해도 다른 쪽의 응답은 유지한다.
+CLI 종료 코드 0은 결과를 출력했다는 뜻이다. 성공 여부는 각 `attempt.status`로 판단한다.
+`ok`는 응답 형식을 통과했다는 뜻이며 모델이 작성한 내용은 검증이 필요하다.
+
+### 근거를 먼저 선택하는 작업
+
+| mode | 처리 방식 |
+|---|---|
+| `rules` | 구조화된 행의 문자열 필드가 where 조건을 모두 만족하는 행 ID를 입력 순서로 반환한다. 모델 호출은 없다. |
+| `cpu` 또는 `npu` | 지정한 한쪽에만 원문을 보내 근거를 추출한다. |
+| `selective` | CPU 결과가 유효하면 끝낸다. 누락, 잘못된 응답, 호출 실패, 검증 거절 시 원문과 질문만 NPU에 한 번 더 보낸다. |
+
+정형 데이터라면 다음 JSON을 표준 입력으로 보낸다. 모든 일치 항목을 돌려주며 중복 ID나 빈 조건은 거절한다.
+`rules`에서는 공통 CLI 문법상 ID 두 개를 받지만 설정이나 모델을 읽지 않는다.
+
+```json
+{"mode":"rules","where":{"item":"B","event":"stop"},"rows":[{"id":"L1","fields":{"item":"A","event":"stop"}},{"id":"L2","fields":{"item":"B","event":"stop"}}]}
+```
+
+서술형 데이터에서는 질문과 ID가 붙은 원문을 보낸다.
+
+```json
+{"mode":"selective","question":"B가 멈춘 근거는?","rows":[{"id":"L1","text":"A가 멈췄다."},{"id":"L2","text":"B가 멈췄다."}]}
+```
+
+모델 출력은 `{"evidence":[{"id":"L2","quote":"B가 멈췄다."}]}` 형식만 허용한다. 인용문이 해당 행에
+실제로 포함되는지, ID가 유효하고 중복되지 않는지 검사한다. 그럴듯한 오선택까지 판별할 수는 없다.
+`candidate`는 검증 대상이다. 대상 귀속, 순서, 단위와 분모를 확인하고 원문에서 수치를 다시 읽어
+별도의 고정 계산 함수로 처리한다. `abstained` 또는 `cancelled`이면 수치 확정을 보류한다.
+`attempts`에서 각 호출의 역할, 등록 ID, 설정 모델, 경과 시간(ms), 상태를 볼 수 있다.
+명시적으로 취소하면 재시도하지 않는다. 원격 추론 서버에서 진행 중인 연산의 종료는 서버에 달려 있다.
+
+### SDK에서 전경 응답과 업무 규칙 사용
+
+```js
+import { startLocalPair, runLocalPair } from "pida-core";
+
+const routes = { cpu: "local-a", npu: "local-b", timeoutMs: 20000 };
+const pending = startLocalPair("./my-agent", routes, {
+  cpu: "Summarize the note: Item B stopped.",
+  npu: "Extract the item ID from the note: Item B stopped."
+});
+console.log(await pending.cpu);
+console.log(await pending.npu);
+
+const task = {
+  mode: "selective", question: "Which item B record mentions a stop?",
+  rows: [{ id: "L1", text: "Item A stopped." }, { id: "L2", text: "Item B stopped." }]
+};
+const records = new Map([["L1", "A"], ["L2", "B"]]);
+const result = await runLocalPair("./my-agent", {
+  ...routes,
+  validateEvidence: items => items.length === 1 && records.get(items[0].id) === "B"
+}, task);
+console.log(result);
+```
+
+`validateEvidence`는 호스트가 제공하는 동기 또는 비동기 함수다. 원문 대조를 통과한 후보의 복사본을 받는다.
+명시적으로 true를 반환해야 채택한다. 함수가 예외를 던지면 작업을 중단한다. 이 검증은 SDK의 근거 선택 모드에만 적용된다.
+검증 함수의 두 번째 인수는 AbortSignal이다. 검증에도 호출과 같은 길이의 별도 시간 제한이 적용된다. 검증이 지연되면 대기를 종료하며 실제 작업 중단은 검증 함수가 신호를 처리해야 한다.
+두 SDK 함수 모두 옵션의 `signal`로 취소할 수 있다.
+
+### 지원 범위
+
+- 독립 실행형 텍스트 요청이다. 기존 에이전트 세션, 메모리, 도구, OCEL 기록을 사용하거나 변경하지 않는다.
+  표준 출력에는 입력에서 가져온 내용이 포함될 수 있다.
+- 등록된 OpenAI Chat Completions 형식의 비스트리밍 서버만 지원한다. 호스트는 127.0.0.1 또는 [::1]을 쓴다.
+  HTTP는 설정의 allowInsecureHttp를 명시해야 한다. 인증은 해당 경로의 apiKeyEnv와 headersEnv에서 읽는다.
+  주소 이동은 따르지 않는다. 요청 본문으로 서버나 임의의 실행 코드를 지정할 수 없다.
+- 단일 추론은 선택한 경로만 설정하면 된다. parallel과 selective는 두 경로가 필요하다. 같은 주소와 같은 모델 ID의 조합은 거절한다.
+  입력은 최대 64 KiB, 응답 본문은 호출별 256 KiB, 행은 512개, 근거는 64개까지다.
+  모델별 문맥 길이에 맞게 입력을 준비한다. 시간 제한은 호출당 기본 30초이며 선택적 재시도에는 별도 제한이 적용된다.

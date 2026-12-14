@@ -44,3 +44,5 @@ export { normalizeCodemodeConfig, composePermission, type CodemodeConfig, type R
 export * from "./execution-policy.js";
 
 export * from "./repository-profile.js";
+
+export { runLocalPair, startLocalPair, type LocalPairOptions, type LocalPairTask, type LocalEvidence } from "./local-pair.js";
