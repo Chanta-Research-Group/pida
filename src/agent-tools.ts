@@ -136,3 +136,39 @@ export function createAgentTools(supervisor: AgentSupervisor, currentAgentId?: s
     },
   ];
 }
+
+/** Explicit opt-in for a native coordinator. Keep the default tool inventory unchanged. */
+export function createBatchDelegationTool(supervisor: AgentSupervisor, agentId: string,
+  approvedWorkers: readonly string[]): BusinessTool<any> {
+  const allowed = new Set(approvedWorkers);
+  const parameters = object({ assignments: Type.Array(object({
+    agentId: id, input: Type.String({minLength:1,maxLength:12000}),
+  }), {minItems:1,maxItems:16}) });
+  return {
+    name:"agent_delegate_batch", permission:"agent:delegate", effect:"idempotent", parameters,
+    description:"Submit all required worker tasks together, then end this turn. The host resumes you once after success. Worker reports are unverified.",
+    effectResult: value => (value as any).effectState,
+    classifyResult: (v:any) => v.ok ? {status:"completed"} : {status:"failed",code:v.code},
+    confirmRunYield(v:any,ctx) {
+      return !!(v?.ok && ctx.taskId && !ctx.signal.aborted && supervisor.confirmJoinYield(ctx.taskId,ctx.principal,
+        {agentId,sessionId:ctx.sessionId,runId:ctx.runId,joinId:v.join.id,revision:v.join.revision}));
+    },
+    async execute(args,ctx) {
+      ctx.signal.throwIfAborted();
+      try {
+        const operation = ctx.idempotencyKey || ctx.toolCallId;
+        if (!ctx.taskId || !operation || !Value.Check(parameters,args) ||
+            (args as any).assignments.some((a:any)=>!allowed.has(a.agentId))) throw new PidaError("AGENT_BATCH_INVALID",400);
+        const parent = supervisor.getJob(ctx.taskId,ctx.principal);
+        if (parent.agentId !== agentId || parent.runId !== ctx.runId || parent.sessionId !== ctx.sessionId ||
+            parent.status !== "running" || parent.depth >= 2) throw new PidaError("AGENT_DELEGATION_CONTEXT_REQUIRED",409);
+        const requestId = createHash("sha256").update(operation).digest("hex");
+        const join = supervisor.delegateBatch(parent.id,ctx.principal,{requestId,assignments:(args as any).assignments});
+        return {ok:true,asynchronous:true,effectState:"applied",join};
+      } catch (error) {
+        const failure=code(error);
+        return {ok:false,code:failure,effectState:["AGENT_STORAGE_FAILED","AGENT_TOOL_FAILED","AGENT_STATE_LIMIT"].includes(failure)?"unknown":"not_applied"};
+      }
+    },
+  };
+}

@@ -6,7 +6,7 @@ import { createProgramRegistry, type ProgramRegistration } from "./program-regis
 import { managedMcpConfigSchema, managedMcpExtension, type ManagedMcpConfig, type ManagedMcpActivation } from "./mcp.js";
 import { activateExtensions, assertBusinessTool, assertExtension, ResourceLifetime, type WorkspaceExtension } from "./extensions.js";
 import { composeTools, compositionInventory, compositionRevision, resolveComposition, type WorkspacePreset, type CompositionInventory, type ToolContribution } from "./composition.js";
-import { createAgentTools, agentToolPermissions } from "./agent-tools.js";
+import { createBatchDelegationTool, createAgentTools, agentToolPermissions } from "./agent-tools.js";
 import { AgentSupervisor, type AgentProfile, type AgentPersonaSourceCatalogue } from "./agent-supervisor.js";
 import type { CollaborationPolicy } from "./collaboration.js";
 import type { CredentialStore } from "@earendil-works/pi-ai";
@@ -127,7 +127,11 @@ const configSchema = Type.Object(
     }, { additionalProperties: false })),
     codemode: Type.Optional(Type.Object({ enabled: Type.Boolean(), tools: Type.Optional(Type.Array(Type.String({ pattern: "^[a-z][a-z0-9_]{0,63}$" }), { maxItems: 64, uniqueItems: true })), maxCalls: Type.Optional(Type.Integer({ minimum: 1, maximum: 64 })), timeoutMs: Type.Optional(Type.Integer({ minimum: 100, maximum: 120000 })), memoryLimitBytes: Type.Optional(Type.Integer({ minimum: 4194304, maximum: 134217728 })), maxOutputChars: Type.Optional(Type.Integer({ minimum: 256, maximum: 24000 })) }, { additionalProperties: false })),
     skills: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 16, uniqueItems: true })),
-    agents: Type.Optional(Type.Object({ enabled: Type.Boolean(), maxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })) }, { additionalProperties: false })),
+    agents: Type.Optional(Type.Object({ enabled: Type.Boolean(),
+      team: Type.Optional(Type.Object({
+        lead: Type.String({ minLength: 1, maxLength: 128 }),
+        workers: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 1, maxItems: 16, uniqueItems: true }),
+      }, { additionalProperties: false })), maxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })) }, { additionalProperties: false })),
     acceptanceChecks: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^[a-z][a-z0-9_-]{0,63}$" }), kind: Type.Union([Type.Literal("file-contains"), Type.Literal("json-equals")]), path: Type.String({ minLength: 1, maxLength: 240 }), expected: Type.String({ minLength: 1, maxLength: 16000 }), required: Type.Boolean() }, { additionalProperties: false }), { maxItems: 32 })),
     codingPacks: Type.Optional(Type.Array(Type.Union([Type.Literal("debugging"), Type.Literal("verification"), Type.Literal("pix")]), { uniqueItems: true })),
     browserChecks: Type.Optional(Type.Boolean()),
@@ -166,7 +170,7 @@ export interface WorkspaceConfig {
   };
   codemode?: CodemodeConfig;
   skills?: string[];
-  agents?: { enabled: boolean; maxConcurrent?: number };
+  agents?: { enabled: boolean; maxConcurrent?: number; team?: { lead: string; workers: string[] } };
   acceptanceChecks?: LocalCriterion[];
   codingPacks?: string[];
   browserChecks?: boolean;
@@ -223,6 +227,10 @@ export function validateConfig(
     throw new Error(
       "Invalid pida.config.json. See docs/WORKSPACE.md for the configuration contract.",
     );
+  const team = config.agents?.team;
+  if (team && (!config.agents?.enabled || team.workers.includes(team.lead) ||
+      [team.lead, ...team.workers].some(id => !id.trim() || id !== id.trim())))
+    throw Error("AGENT_TEAM_INVALID");
   const ids = new Set<string>();
   for (const entry of config.agentProviders ?? []) {
     if (ids.has(entry.id) || config.providerConnector) throw Error("AGENT_PROVIDER_INVALID");
@@ -651,7 +659,11 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
             execute: (args: any, context: import("./runtime.js").ToolContext) => memoryTools(memory(agentId, context.principal.id)).find(selected => selected.name === tool.name)!.execute(args, context),
           })) }] : []),
           ...(profile ? [
-            { source: "agents", scope: "agent" as const, tools: createAgentTools(agents!, profile.id) },
+            { source: "agents", scope: "agent" as const, tools: [
+              ...createAgentTools(agents!, profile.id),
+              ...(config.agents?.team?.lead === profile.id
+                ? [createBatchDelegationTool(agents!, profile.id, config.agents.team.workers)] : []),
+            ] },
           ] : []),
         ];
         const evidenceLimits = [

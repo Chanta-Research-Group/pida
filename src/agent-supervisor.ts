@@ -79,7 +79,7 @@ export interface AgentOverview {
   agents: { profile: Omit<AgentProfile, "owner" | "role" | "persona">; jobs: Pick<AgentJob, "id" | "status" | "runId" | "createdAt" | "currentTool" | "lastSignalAt" | "code">[]; admission: AdmissionReason }[];
   personaSources: AgentPersonaSourceCatalogue;
 }
-interface State { version: 4; profiles: AgentProfile[]; jobs: AgentJob[]; organization: WorkSessionState; collaboration: CollaborationRecord[]; organizationAdmissions: OrganizationAdmissionRecord[] }
+interface State { readReports?: string[]; version: 4; profiles: AgentProfile[]; jobs: AgentJob[]; organization: WorkSessionState; collaboration: CollaborationRecord[]; organizationAdmissions: OrganizationAdmissionRecord[] }
 interface Active { agentId: string; workspaceKey: string; controller: AbortController; done: Promise<void> }
 const now = () => new Date().toISOString();
 const copy = <T>(value: T): T => structuredClone(value);
@@ -208,6 +208,9 @@ export class AgentSupervisor {
       const parent = s.jobs.find(p => p.id === j.parentJobId);
       if (!parent || parent.owner !== j.owner || j.depth !== parent.depth + 1) denied("AGENT_STATE_INVALID", 500);
     }
+    if (s.readReports !== undefined && (!Array.isArray(s.readReports) || s.readReports.length > 10000 ||
+        s.readReports.some(id => typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) ||
+        new Set(s.readReports).size !== s.readReports.length)) denied("AGENT_STATE_INVALID",500);
     this.validateWorkSessions();
     this.validateCollaboration();
     this.validateOrganizationAdmissions();
@@ -706,6 +709,83 @@ export class AgentSupervisor {
       criterionIds: [...input.criterionIds], criteriaDigest: criterionDigest(this.criteria(input.criterionIds)), environmentRevision: this.environment(), maxRepairAttempts: repairs,
       deadlineAt: Date.now() + timeout, createdAt: now(), status: "active", ...this.sessionCollective() };
     this.state.organization.sessions.push(org); this.persist(); this.kick(); return copy(org);
+  }
+  /** Stage all required jobs and the join before the single registerJoin persistence point. */
+  delegateBatch(parentJobId: string, principal: Principal, input: {
+    requestId: string; assignments: {agentId: string; input: string}[];
+  }): BatchJoin {
+    this.usable();
+    const parent = this.ownedJob(parentJobId, principal);
+    if (!principal.permissions.includes("agent:delegate")) denied("FORBIDDEN", 403);
+    if (!input || !validText(input.requestId, 128) || !Array.isArray(input.assignments)
+      || !input.assignments.length || input.assignments.length > 16
+      || input.assignments.some(a => !a || !isId(a.agentId) || !validText(a.input, 12000) || !a.input.trim()
+        || Object.keys(a).some(k => !["agentId","input"].includes(k)))) denied("AGENT_BATCH_INVALID");
+    const requestId = "batch-" + sha256(canonical([parent.id,input.requestId]));
+    const prior = this.state.organization.joins.find(j => j.parentJobId === parent.id);
+    if (prior) {
+      if (prior.requestId !== requestId || prior.required.length !== input.assignments.length ||
+          prior.optional.length || prior.required.some((id,i) => {
+            const job = this.ownedJob(id,principal), a = input.assignments[i]!;
+            return job.agentId !== a.agentId || job.input !== a.input || job.requestId !== requestId+"-"+i;
+          })) denied("JOIN_REQUEST_CONFLICT",409);
+      return copy(prior);
+    }
+    if (parent.status !== "running" || this.active.get(parent.id)?.controller.signal.aborted !== false)
+      denied("JOIN_PARENT_UNAVAILABLE",409);
+    const ancestors = new Set<string>();
+    for (let j: AgentJob | undefined = parent; j; j = j.parentJobId ? this.ownedJob(j.parentJobId,principal) : undefined) {
+      if (ancestors.has(j.agentId)) denied("AGENT_DELEGATION_CYCLE",409);
+      ancestors.add(j.agentId);
+    }
+    for (const [i,a] of input.assignments.entries()) {
+      this.owned(a.agentId,principal);
+      if (ancestors.has(a.agentId)) denied("AGENT_DELEGATION_CYCLE",409);
+      if (this.state.jobs.some(j => j.agentId === a.agentId && j.requestId === requestId+"-"+i))
+        denied("AGENT_REQUEST_CONFLICT",409);
+    }
+    // Preserve existing object references held by active workers. Staging only appends rows.
+    const state = this.state.organization;
+    const { jobs } = this.state;
+    const lengths = [jobs, state.tasks, state.attempts, state.sessions, state.joins].map(rows => rows.length);
+    const oldTask = parent.organizationTaskId, oldAttempt = parent.attemptId;
+    try {
+      const required = input.assignments.map((a,i) => this.enqueueRecord(a.agentId,principal,
+        {input:a.input,parentJobId,requestId:requestId+"-"+i}).id);
+      return this.registerJoin(parentJobId,principal,{requestId,required});
+    } catch (error) {
+      if (!this.faulted) {
+        [jobs,state.tasks,state.attempts,state.sessions,state.joins].forEach((rows,i) => rows.length = lengths[i]!);
+        if (!oldTask) delete parent.organizationTaskId;
+        if (!oldAttempt) delete parent.attemptId;
+      }
+      throw error;
+    }
+  }
+
+  /** Derive terminal reports from retained work. No job text or inferred verification. */
+  workInbox(principal: Principal) {
+    this.usable(); this.principal(principal);
+    if (!principal.permissions.includes("pida:agents")) denied("FORBIDDEN",403);
+    const seen = new Set(this.state.readReports ?? []);
+    const state = this.state.organization;
+    const tasks = new Map(state.tasks.map(t => [t.id,t]));
+    const attempts = new Map(state.attempts.map(a => [a.id,a]));
+    return state.sessions.filter(s => s.owner === principal.id && s.status !== "active").map(s => {
+      const task = tasks.get(s.rootTaskId)!;
+      const jobId = attempts.get(task.attempts.at(-1)!)!.jobId;
+      const id = sha256(canonical([s.owner,s.id,jobId,s.status]));
+      return { id, workSessionId:s.id, agentId:task.agentId, jobId, status:s.status, read:seen.has(id) };
+    });
+  }
+  acknowledgeWorkReport(principal: Principal, id: string) {
+    const report = this.workInbox(principal).find(r => r.id === id);
+    if (!report) return denied("REPORT_NOT_FOUND",404);
+    if (!report.read) {
+      (this.state.readReports ??= []).push(id);
+      this.persist();
+    }
+    return { ...report, read:true };
   }
   registerJoin(parentJobId: string, principal: Principal, input: { requestId: string; required: string[]; optional?: string[]; timeoutMs?: number }): BatchJoin {
     this.usable(); const parent = this.ownedJob(parentJobId, principal);

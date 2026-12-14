@@ -57,9 +57,15 @@ test("session provider selection isolates credentials and messages and pins the 
   }
   const jobs=await Promise.all(agents.map(a=>run(a,"initial")));
   for(const [i,j] of jobs.entries())assert.equal(j.result?.text,agents[i].providerRef+" answer",j.code);
+  const lead=agents[0].id;
+  assert.throws(()=>validateConfig({...config,agents:{enabled:true,team:{lead,workers:[lead]}}},root),/AGENT_TEAM_INVALID/);
+  config.agents={enabled:true,team:{lead,workers:[agents[1].id]}};
   await stop();client=await start();
   assert.equal((await run(agents[0],"resume")).sessionId,jobs[0].sessionId);
-  assert.equal(calls.length,3);
+  await run(agents[1],"worker");
+  assert.equal(calls.length,4);
+  assert.deepEqual(calls.map(c=>(JSON.parse(c.raw).tools??[]).some(t=>t.function.name==="agent_delegate_batch")),[false,false,true,false]);
+  assert.deepEqual((await client.workInbox()).reports,[]);
   for(const c of calls){
     assert.equal(c.model,c.id);assert.equal(c.auth,"Bearer synthetic-"+c.id);
     assert.ok(c.raw.includes("prompt-"+c.id));
@@ -69,5 +75,5 @@ test("session provider selection isolates credentials and messages and pins the 
   config.agentProviders[0].provider.modelId="changed";
   client=await start();
   assert.notEqual((await run(agents[0],"changed")).status,"completed");
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
 });
