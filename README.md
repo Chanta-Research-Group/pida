@@ -8,6 +8,8 @@ Pi 기반의 독립형 에이전트 실행 환경입니다. 기본 설정은 모
 
 ## 외부 CLI 패널
 
+Windows에서 `.\pida-shell.cmd` 실행 → `opencode` 입력 → Ctrl+G 다음 n → `omp` 입력. 최대 네 개의 독립 PowerShell을 연다. 외부 도구는 PATH에 설치해야 한다. 다른 폴더는 빌드 후 `node dist/cli.js shell D:\repo`로 연다.
+
 `pida tui ./repo --panes --agents opencode,pi,omp`로 세 프로그램을 한 화면에 연다.
 Ctrl+G 다음에 숫자를 눌러 전환하고 z로 확대한다. [설치와 단축키](docs/COMMANDS.md)를 참고한다.
 
@@ -60,3 +62,16 @@ node dist/cli.js start ./my-agent --open
 - 검증 명령은 제거한 연결의 재유입, 필수 고지와 PIX 예제 해시, 잠금 파일과 SBOM 및 설치 패키지의 버전과 선언 라이선스를 검사합니다. 라이선스 분류는 공개된 메타데이터에 근거합니다. 사내 반입 승인은 조직의 별도 절차에 따릅니다.
 
 [검증 결과와 미실행 항목](docs/VERIFICATION.ko.md)
+
+
+## PIX 0.5.2 integration
+
+Batch, OCEL and profile workers require [this exact PIX snapshot](https://github.com/Chanta-Research-Group/PIX/commit/4d2ce87e78ae10e9bd9206d65a07961249162498).
+Use a separate clean checkout with original line endings (Windows: clone with
+`git -c core.autocrlf=false clone --no-checkout`, then check out that commit
+with the same option). Keep Python caches outside it. Select the same commit
+and source digest `eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd` in the host.
+Run `PIDA_TEST_PIX_SOURCE=/absolute/path/to/PIX node --test test/pix-ocel-native.test.mjs`
+after building. For exported runtime OCEL, use PIX
+`OCDFGSpec(("Task",), tie_policy="source_sequence")` for equal point timestamps.
+Run-local counters cannot order two simultaneous runs.

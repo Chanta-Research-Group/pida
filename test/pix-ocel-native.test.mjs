@@ -12,7 +12,7 @@ import { createPixOcelPort, pixOcelSchema } from '../dist/pix-ocel.js';
 import { ProcessIntelligence } from '../dist/process-intelligence.js';
 import { canonical, sha256 } from '../dist/private-state.js';
 const source = process.env.PIDA_TEST_PIX_SOURCE;
-const pin = { sourceCommit: 'a086f3470a87b98ed4bc690dfdfa572849e03949', sourceDigest: '393de8059fe833427711a2c9bf62bfffa8fd0688a9daa08354b80fd15be48ce8' };
+const pin = { sourceCommit: '4d2ce87e78ae10e9bd9206d65a07961249162498', sourceDigest: 'eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd' };
 test('real pinned PIX imports runtime OCEL and distinguishes complete, incomplete, invalid and deviating lifecycles', { skip: !source && 'Set PIDA_TEST_PIX_SOURCE to the documented pinned checkout; real PIX NOT_RUN' }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pida-native-ocel-'));
   const owner = { id: 'synthetic-ocel-owner', permissions: ['lots:read', 'pi:read', 'pi:analyze'] };

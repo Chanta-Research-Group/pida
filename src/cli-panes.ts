@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { stdin, stdout } from "node:process";
 import xterm, { type IBufferCell, type Terminal } from "@xterm/headless";
 
-const names = { o: "opencode", p: "pi", m: "omp", i: "pida" } as const;
+const names = { o: "opencode", p: "pi", m: "omp", i: "pida", n: "powershell" } as const;
 type Kind = (typeof names)[keyof typeof names];
-const usage = "Use pida tui [directory] --panes [--agents opencode,pi,omp,pida]";
+const usage = "Use pida tui [directory] --panes [--agents opencode,pi,omp,pida,powershell]";
 const prefix = "\x07";
 const reset = "\x1b[0m";
 const move = (x: number, y: number) => `\x1b[${y + 1};${x + 1}H`;
@@ -77,17 +77,34 @@ export function layout(count: number, active: number, zoom: boolean, cols: numbe
   });
 }
 
+// Resolve only sibling npm shims. Keep profile functions, native binaries and user aliases intact.
+const bootstrap = [
+  "& { foreach ($tool in 'opencode','omp','pi') {",
+  "$cmd = Get-Command -Name $tool -ErrorAction SilentlyContinue | Select-Object -First 1;",
+  "if ($cmd -and $cmd.CommandType -eq 'ExternalScript' -and $cmd.Source -like '*.ps1') {",
+  "$shim = [IO.Path]::ChangeExtension($cmd.Source, 'cmd');",
+  "if (Test-Path -LiteralPath $shim -PathType Leaf) { Set-Alias -Name $tool -Value $shim -Scope Global }",
+  "} } }",
+].join(" ");
+
 function program(kind: Kind) {
   if (kind === "pida")
     return {
       file: process.execPath,
       args: [fileURLToPath(new URL("./cli.js", import.meta.url)), "tui", "--main"],
     };
-  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(isAbsolute)) {
-    const file = join(dir, kind + (process.platform === "win32" ? ".exe" : ""));
+  const windows = process.platform === "win32";
+  const shell = kind === "powershell";
+  const args = !shell ? [] : windows ? ["-NoLogo", "-NoExit", "-Command", bootstrap] : ["-NoLogo"];
+  const files = (process.env.PATH ?? "").split(delimiter).filter(isAbsolute)
+    .map(dir => join(dir, (shell ? "pwsh" : kind) + (windows ? ".exe" : "")));
+  const root = process.env.SystemRoot;
+  if (shell && windows && root && isAbsolute(root))
+    files.push(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
+  for (const file of files) {
     try {
       accessSync(file, constants.X_OK);
-      if (statSync(file).isFile()) return { file, args: [] };
+      if (statSync(file).isFile()) return { file, args };
     } catch {
       /* continue searching */
     }
@@ -227,8 +244,8 @@ export async function runPanes(args: string[]) {
     const hint = confirm
       ? " " + confirm + "?  y: yes  n: cancel"
       : menu
-        ? " o OpenCode  p Pi  m OMP  i Pida  |  1-4 focus  z zoom  r restart  x close  q quit  Esc back"
-        : " ^G menu   ^G 1-4 focus   ^G z zoom   ^G [ ] scroll   ^G q quit";
+        ? " n PowerShell  o OpenCode  p Pi  m OMP  i Pida  |  1-4 focus  z zoom  r restart  x close  q quit  Esc back"
+        : " ^G menu   ^G n PowerShell   ^G 1-4 focus   ^G z zoom   ^G [ ] scroll   ^G q quit";
     const chunks = hint.match(new RegExp(".{1," + Math.max(1, w) + "}", "g")) ?? [];
     const n = Math.min(h, menu || confirm ? chunks.length : 1);
     for (let i = 0; i < n; i++) lines[h - n + i] = bar(chunks[i]!, w, !!confirm || menu);
