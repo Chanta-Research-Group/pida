@@ -48,3 +48,4 @@ export * from "./repository-profile.js";
 
 export * from "./analysis-delegation.js";
 export { openCodeAnalysis } from "./opencode-analysis.js";
+export { runLocalPair, startLocalPair, type LocalPairOptions, type LocalPairTask, type LocalEvidence } from "./local-pair.js";
