@@ -28,6 +28,7 @@ const help = `Pida — reusable local agent workspace
   pida terminal list [--json]                             List native programs without starting them
   pida terminal <opencode|codex|claude|grok|dsh> [directory]  Start a native CLI here
   pida init [directory]                                   Create config, private .env and sample tool
+  pida menu [directory]                                   Choose Web, TUI, server or diagnostics
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
   pida configure [directory] [--terminal | --no-open]     Configure the model provider
   pida start [directory] [--open]                         Serve web UI and API with saved conversations
@@ -245,16 +246,45 @@ async function startWorkspace(
   );
   if (open)
     await openBrowser(directory, setup).catch((e) => console.error(e.message));
+  return true;
 }
 
-async function main() {
-  const [command = "help", ...args] = process.argv.slice(2);
+async function launchMenu(directory: string) {
+  if (!stdin.isTTY || !stdout.isTTY) throw Error("대화형 터미널에서 pida menu를 실행하세요.");
+  const rl = createInterface({ input: stdin, output: stdout });
+  let action: string;
+  try {
+    console.log("\nPida  ·  시작 메뉴");
+    const input = (await rl.question(`작업공간 [${directory}]  › `)).trim();
+    if (input) directory = resolve(input.replace(/^"(.*)"$/, "$1"));
+    console.log(existsSync(join(directory, "pida.config.json")) ? "기존 작업공간" : "새 작업공간 · 시작할 때 초기화합니다.");
+    console.log("1  Web UI      2  멀티 TUI      3  기본 대화 TUI\n4  서버만      5  상태 점검     0  종료");
+    do { action = (await rl.question("선택 [1]  › ")).trim() || "1"; } while (!/^[0-5]$/.test(action));
+  } finally { rl.close(); }
+  if (action === "0") return;
+  if (action === "5") return main(["doctor", directory]);
+  if (!existsSync(join(directory, "pida.config.json"))) initWorkspace(directory);
+  const started = await startWorkspace(directory, action === "1", false);
+  if (action === "2" || action === "3") {
+    try {
+      await main(["tui", directory, ...(action === "3" ? ["--main"] : [])]);
+    } finally {
+      if (started) console.log("이 창에서 서버가 계속 실행됩니다. 서버 종료는 Ctrl+C입니다.");
+    }
+  }
+}
+
+async function main(argv = process.argv.slice(2)): Promise<void> {
+  const [command = "help", ...args] = argv;
   if (["help", "--help", "-h"].includes(command)) {
     console.log(help);
     return;
   }
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
+    case "menu":
+      if (args.length > 1 || args[0]?.startsWith("--")) throw Error("Use pida menu [directory]");
+      return launchMenu(args.length ? directory : resolve("my-agent"));
     case "terminal": {
       const { listCodingTerminals, terminalExecutable } = await import("./terminal-catalog.js");
       if (args[0] === "list") {

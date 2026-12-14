@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { createPixJsonProcessPort, type PixEngineBuild, type PixProcessConfig } from "./pix-port.js";
 
 export const pixProfilesSchema = "pida.pix.profiles/1" as const;
-export const pixProfileBuild = { sourceCommit: "a0831bc0b34fd7feebfba928066b90b114ae531e",
-  sourceDigest: "b4fef3bce21c49dd4ab700b6188bdef16f9813810718932b23029522609c7510" } as const;
+export const pixProfileBuild = { sourceCommit: "4d2ce87e78ae10e9bd9206d65a07961249162498",
+  sourceDigest: "eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd" } as const;
 export type PixProfile = "sequential-prefix/1" | "object-terminal/1";
 /** Preserve native JSON bytes, including Python's 1.0 vs JavaScript's 1 serialization. */
 export interface PixNativeArtifact { json: string; sha256: string }
@@ -93,7 +93,7 @@ export function validPixProfileResult(v: unknown, request: PixProfileRequest): v
     || !v.nativeResults.every((r: any) => nativeDocument(r))) return false;
   if (v.engine !== undefined && (!object(v.engine) || !keys(v.engine, ["repository", "sourceCommit", "sourceDigest", "packageVersion", "pythonVersion", "sourceVerified"])
     || v.engine.repository !== "Chanta-Research-Group/PIX" || !/^[a-f0-9]{40}$/.test(v.engine.sourceCommit) || !hash(v.engine.sourceDigest)
-    || v.engine.packageVersion !== "0.5.0" || !label(v.engine.pythonVersion) || v.engine.sourceVerified !== true)) return false;
+    || v.engine.packageVersion !== "0.5.2" || !label(v.engine.pythonVersion) || v.engine.sourceVerified !== true)) return false;
   if (["computed", "partial"].includes(v.status) && (!v.engine || !v.summary || !v.nativeResults.length)) return false;
   if (v.summary) {
     const s = v.summary, native = nativeDocument(v.nativeResults.at(-1))?.computation;

@@ -1,12 +1,12 @@
 {
   "name": "pida-core",
-  "version": "0.8.18",
+  "version": "0.8.19",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "pida-core",
-      "version": "0.8.18",
+      "version": "0.8.19",
       "license": "MIT",
       "dependencies": {
         "@earendil-works/pi-ai": "1.2.0",

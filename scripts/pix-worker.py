@@ -16,11 +16,11 @@ import tempfile
 from datetime import datetime
 
 SCHEMA = "pida.pix.worker.v1"
-SOURCE_COMMIT = "a086f3470a87b98ed4bc690dfdfa572849e03949"
-SOURCE_DIGEST = "393de8059fe833427711a2c9bf62bfffa8fd0688a9daa08354b80fd15be48ce8"
+SOURCE_COMMIT = "4d2ce87e78ae10e9bd9206d65a07961249162498"
+SOURCE_DIGEST = "eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd"
 PROFILE_SCHEMA = "pida.pix.profiles/1"
-PROFILE_COMMIT = "a0831bc0b34fd7feebfba928066b90b114ae531e"
-PROFILE_DIGEST = "b4fef3bce21c49dd4ab700b6188bdef16f9813810718932b23029522609c7510"
+PROFILE_COMMIT = SOURCE_COMMIT
+PROFILE_DIGEST = SOURCE_DIGEST
 OCEL_SCHEMA = "pida.pix.ocel-verification/1"
 LIFECYCLE_POLICY = "pida.runtime-lifecycle/1"
 MAX_INPUT_BYTES = 2 * 1024 * 1024
@@ -101,14 +101,14 @@ def verify_source(args, expected_commit=SOURCE_COMMIT, expected_digest=SOURCE_DI
                 raise ContractError("source_mismatch", "Source file exceeds the verified build bounds.")
             data = item.read_bytes()
             total_bytes += len(data)
-            if len(files) >= 240 or total_bytes > 8 * 1024 * 1024:
+            if len(files) >= 247 or total_bytes > 8 * 1024 * 1024:
                 raise ContractError("source_mismatch", "Source package exceeds the verified build bounds.")
             path = item.relative_to(root).as_posix()
             source_bytes[path] = data
             files.append([path, hashlib.sha256(data).hexdigest()])
     encoded = json.dumps(sorted(files), ensure_ascii=False, separators=(",", ":")).encode()
     actual = hashlib.sha256(encoded).hexdigest()
-    if len(files) != 240 or actual != expected_digest:
+    if len(files) != 247 or actual != expected_digest:
         raise ContractError("source_mismatch", "PIX Python source bytes differ from the supported build.")
     # Import the bytes just verified, not mutable files that could change between
     # hashing and import. This is an ephemeral consumer copy, not a PIX fork.
@@ -122,7 +122,7 @@ def verify_source(args, expected_commit=SOURCE_COMMIT, expected_digest=SOURCE_DI
         # -I ignores PYTHONPATH and user site packages; this is the only added root.
         sys.path.insert(0, str(Path(snapshot.name) / "src"))
         import pix
-        if pix.__version__ != "0.5.0":
+        if pix.__version__ != "0.5.2":
             raise ContractError("source_mismatch", "Unexpected PIX package version.")
         return {
             "repository": "Chanta-Research-Group/PIX", "sourceCommit": expected_commit,

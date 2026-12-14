@@ -1,3 +1,4 @@
+import { terminalSettings } from "./settings-tui.js";
 import { Box, Editor, HStack, MouseRegion, ProcessTerminal, ScrollView, SelectList, Text, TuiAltScreen, VStack,
   isKeyRelease, matchesKey, truncateToWidth, visibleWidth, type Component, type Terminal, type TerminalColorMode, type OverlayHandle, type SelectItem } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
@@ -50,6 +51,9 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
   const focusId = () => controller.layout.active.focus;
   const focusEditor = () => { const p = panels.get(focusId()); if (p) tui.setFocus(p.editor); };
   const invoke = (fn: () => unknown) => { try { const result = fn(); if (result instanceof Promise) void result.catch(e => { notice = line(e.message); update(); }); } catch (e) { notice = line(e instanceof Error ? e.message : e); update(); } };
+  const settings = terminalSettings(tui,controller.client,colors,handle=>{overlay=handle;},()=>{
+    focusEditor(); void controller.refresh().catch(()=>{});
+  });
   const dismiss = () => { overlay?.hide(); overlay = undefined; focusEditor(); tui.requestRender(); };
   const choose = (title: string, items: SelectItem[], select: (value: string) => void) => {
     overlay?.hide();
@@ -72,8 +76,14 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     ask("새 에이전트 이름", "", name => {
       const sources = controller.overview?.personaSources.sources ?? [];
       choose("Persona 출처 · 호스트가 허용한 연결", sources.map(s => ({ value: s.id, label: line(s.label) })), source => {
-        invoke(async () => { const profile = await controller.create({ name, personaSourceId: source });
+        const register = (providerRef?: string) => invoke(async () => {
+          const profile = await controller.create({ name, personaSourceId: source, providerRef });
           if (!stopped && controller.layout.allPanes().some(p => p.id === paneId)) controller.bind(paneId, { agentId: profile.id, view: "chat" }); });
+        const routes = controller.overview?.providerRoutes ?? [];
+        if (!routes.length) register();
+        else choose("세션 모델 선택", [{ value: "@default", label: "작업공간 기본 모델" },
+          ...routes.map(r => ({ value: r.id, label: line(r.id), description: line(r.model) }))],
+          value => register(value === "@default" ? undefined : value));
       });
     });
   };
@@ -85,7 +95,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
   }
   function agentMenu() {
     const paneId = focusId();
-    choose("패널에 연결할 에이전트", [{ value: "new", label: "+ 새 에이전트" }, ...(controller.overview?.agents ?? []).map(a => ({ value: a.profile.id, label: line(a.profile.name), description: `${admissionLabels[a.admission]} · ${line(a.profile.personaSourceId ?? "호스트 기본")}` }))], value => {
+    choose("패널에 연결할 에이전트", [{ value: "new", label: "+ 새 에이전트" }, ...(controller.overview?.agents ?? []).map(a => ({ value: a.profile.id, label: line(a.profile.name) + " · " + (a.profile.sessionId ?? a.profile.id).slice(0, 8), description: `${a.profile.sessionId ? "세션" : "새 대화"} · ${admissionLabels[a.admission]} · ${line(a.profile.providerRef ?? "기본 모델")}` }))], value => {
       if (value === "new") createAgent(); else controller.bind(paneId, { agentId: value, view: controller.layout.find(paneId).binding.view });
     });
   }
@@ -145,10 +155,11 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     { value: "5", label: "분할 / 크기 / 교환", description: "F6" },
     { value: "6", label: "초점 패널", description: "F7" },
     { value: "7", label: "실행 제어", description: "F8 · Ctrl+C" },
+    { value: "10", label: "설정 및 운영", description: "Ctrl+K · API · 팀 · 기억" },
     { value: "8", label: "Web 열기", description: "" },
     { value: "9", label: "연결 종료 · 작업 유지", description: "Ctrl+D" },
   ] as const;
-  const actions = [ ["F1 메뉴", () => choose("작업 환경", [...envMenu], v => [tabMenu, agentMenu, jobMenu, views, splitMenu, focusMenu, controlMenu, () => invoke(() => options.openWeb?.()), () => options.onQuit?.()][Number(v) - 1]!())],
+  const actions = [ ["F1 메뉴", () => choose("작업 환경", [...envMenu], v => [tabMenu, agentMenu, jobMenu, views, splitMenu, focusMenu, controlMenu, () => invoke(() => options.openWeb?.()), () => options.onQuit?.(), settings.open][Number(v) - 1]!())],
     ["F2 탭", tabMenu], ["F3 에이전트", agentMenu], ["F4 작업", jobMenu], ["F5 보기", views], ["F6 분할", splitMenu], ["F7 초점", focusMenu], ["F8 제어", controlMenu], ["F9 확대", () => controller.layout.zoom()] ] as const;
   function mouseBar(items: () => { label: string; action: () => void; selected?: boolean }[], overflow: { label: string; action: () => void }) {
     let regions: { from: number; to: number; action: () => void }[] = [];
@@ -211,7 +222,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     for (const p of all) {
       if (!panels.has(p.id)) panels.set(p.id, newPanel(p));
       const n = panels.get(p.id)!, entry = controller.entry(p.id), job = controller.job(p.id), selected = p.id === focusId();
-      n.heading.text = `${selected ? colors.accent("▸") : " "} ${colors.strong(line(entry?.profile.name ?? "F3 에이전트 연결"))} / ${viewLabels[p.binding.view]}${p.binding.view === "activity" ? " · KST" : ""} · ${line(entry?.profile.personaSourceId ?? "")}`;
+      n.heading.text = `${selected ? colors.accent("▸") : " "} ${colors.strong(line(entry ? entry.profile.name : p.binding.sessionId ? "세션 미연결 · F3" : "F3 에이전트 연결"))} / ${viewLabels[p.binding.view]}${entry ? " · " + (entry.profile.sessionId ?? entry.profile.id).slice(0, 8) : ""}${p.binding.view === "activity" ? " · KST" : ""} · ${line(entry?.profile.providerRef ?? entry?.profile.personaSourceId ?? "")}`;
       const age = job?.lastSignalAt ? Math.max(0, Math.floor((Date.now() - Date.parse(job.lastSignalAt)) / 1000)) : undefined;
       n.signal.text = entry ? `${admissionLabels[entry.admission]}${job ? ` | ${displayStatus(job.status)} ${line(job.currentTool ?? "")} · ${job.id.slice(0, 8)}${age !== undefined && job.status === "running" ? ` · ${age}초 전` : ""}` : " · 작업 없음"}` : "F3에서 생성 / 연결 · F1 전체 메뉴";
       let body: string;
@@ -239,7 +250,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
     const collapsed = !active.zoom && !layoutFits({ width: terminal.columns, height: terminal.rows });
     context.text = line(active.zoom ? `F9 확대 중 · 다시 F9로 분할 복귀 · ${options.workspace}` : collapsed ? `창 ${terminal.columns}×${terminal.rows} · 초점 패널만 표시 · 창 확대 시 분할 복귀 · ${options.workspace}` : `${options.workspace}${navStage === 3 ? " · F1에서 키 설명" : ""}`);
     footer.text = colors.dim(line(controller.error || controller.storageError || notice || "배치 자동 저장 · 같은 작업공간 쓰기는 호스트에서 순차 실행"));
-    help.text = "F1 메뉴 · Alt+←/→ 초점 · Alt+↑/↓ 크기 · Ctrl+D 연결 종료 · 초점만 보이면 창을 넓히세요";
+    help.text = "F1 메뉴 · Ctrl+K 설정 · Alt+←/→ 초점 · Alt+↑/↓ 크기 · Ctrl+D 연결 종료 · 초점만 보이면 창을 넓히세요";
     const root = new VStack([{ component: head, basis: 1 }, { component: context, basis: 1 }, { component: tabs, basis: 1 }, { component: nav, basis: 1 },
       { component: tree(active.root, terminal.columns, Math.max(1, terminal.rows - 6)), basis: 0, grow: 1, minSize: 1, visible: fits },
       { component: panels.get(active.focus)!.component, basis: 0, grow: 1, minSize: 1, visible: v => !fits(v) || soloEmptyHome },
@@ -248,6 +259,8 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
   }
   tui.addInputListener(data => {
     if (isKeyRelease(data)) return { consume: true };
+    if(settings.active) return;
+    if(!overlay && matchesKey(data,"ctrl+k")){ settings.open(); return {consume:true}; }
     if (matchesKey(data, "ctrl+d")) { options.onQuit?.(); return { consume: true }; }
     if (matchesKey(data, "ctrl+c")) { if (overlay) dismiss(); else controlMenu(); return { consume: true }; }
     if (overlay) return;
@@ -261,7 +274,7 @@ export function createAgentTui(controller: AgentWorkspaceController, options: {
   });
   controller.onChange = update; update();
   return { tui, terminal, update, editor: (id = focusId()) => panels.get(id)!.editor, getScreenLines: () => tui.getScreenLines(),
-    start: () => tui.start(), stop: () => { stopped = true; overlay?.hide(); tui.stop(); terminal.start = originalStart; } };
+    start: () => tui.start(), stop: () => { settings.stop(); stopped = true; overlay?.hide(); tui.stop(); terminal.start = originalStart; } };
 }
 
 export async function runAgentTerminal(options: { client: PidaClient; workspace: string; openWeb: () => Promise<void> } & WorkspaceControllerOptions) {

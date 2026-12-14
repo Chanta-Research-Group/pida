@@ -1,8 +1,8 @@
 # Process Intelligence tools — Pida 0.8.4
 
 For the separately selected 0.8.6 prefix and completed-object SDK/workspace tools,
-see [PIX profiles](PIX-PROFILES.md). The batch and OCEL paths use the PIX 0.5.0 release candidate described below.
-The separate profile SDK retains its historical verified source.
+see [PIX profiles](PIX-PROFILES.md). The batch and OCEL paths use the PIX 0.5.2 source snapshot described below.
+The profile SDK uses the same verified source. Historical evidence retains the original build identifiers.
 
 The first supported path is completed-run batch analysis: owned runtime snapshots → actual PIX variants and DFG discovery → a frozen model → separate evaluation runs → an explicitly authorized analysis reference in the selected Persona provider → the next model input. Schumpeter is not required. The Python engine is optional; ordinary Pi runs remain usable without it.
 
@@ -10,7 +10,7 @@ This is the first slice of INT-PD-02/06/07/08/09. It does not implement the comp
 
 ## Enable the optional engine
 
-Use an owner-authorized read-only checkout/export of `Chanta-Research-Group/PIX` at commit `a086f3470a87b98ed4bc690dfdfa572849e03949` for PIX 0.5.0. Preserve original file bytes, including mixed line endings. Do not install an unrelated package named PIX from a package index. The verified code is not included in the Pida package and no dependency is downloaded at runtime.
+Use an owner-authorized read-only checkout/export of `Chanta-Research-Group/PIX` at commit `4d2ce87e78ae10e9bd9206d65a07961249162498` for PIX 0.5.2. Preserve original file bytes, including mixed line endings. Do not install an unrelated package named PIX from a package index. The verified code is not included in the Pida package and no dependency is downloaded at runtime.
 
 Add these fields to the existing workspace `pida.config.json`, merging the permissions into the existing array:
 
@@ -19,8 +19,8 @@ Add these fields to the existing workspace `pida.config.json`, merging the permi
   "processIntelligence": {
     "pythonExecutable": "D:/Python312/python.exe",
     "sourceDirectory": "D:/tools/PIX-pinned",
-    "sourceCommit": "a086f3470a87b98ed4bc690dfdfa572849e03949",
-    "sourceDigest": "393de8059fe833427711a2c9bf62bfffa8fd0688a9daa08354b80fd15be48ce8",
+    "sourceCommit": "4d2ce87e78ae10e9bd9206d65a07961249162498",
+    "sourceDigest": "eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd",
     "timeoutMs": 10000,
     "maxRuns": 32,
     "maxEvents": 4096,

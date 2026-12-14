@@ -14,8 +14,8 @@ import subprocess
 import sys
 import tempfile
 
-COMMIT = "a086f3470a87b98ed4bc690dfdfa572849e03949"
-DIGEST = "393de8059fe833427711a2c9bf62bfffa8fd0688a9daa08354b80fd15be48ce8"
+COMMIT = "4d2ce87e78ae10e9bd9206d65a07961249162498"
+DIGEST = "eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd"
 SCHEMA = "pida.pix.worker.v1"
 
 
