@@ -150,7 +150,7 @@ export class PidaClient {
   async acknowledgeAgentJobCommandRecovery(id: string, jobId: string, commandId: string, input: { inspected: true }): Promise<{command: CommandView}> { return (await this.request(this.agentCommandPath(id, jobId, commandId) + "/recovery", "POST", input)).json(); }
   async listAgents(): Promise<{ agents: AgentProfile[]; personaSources?: AgentPersonaSourceCatalogue }> { return (await this.request("/v1/agents")).json(); }
   async getAgentOverview(): Promise<AgentOverview> { return (await this.request("/v1/agents/overview")).json(); }
-  async createAgent(input: {name: string; role?: string; persona?: string; personaSourceId?: string}): Promise<AgentProfile> { return (await this.request("/v1/agents", "POST", input)).json(); }
+  async createAgent(input: {name: string; role?: string; persona?: string; personaSourceId?: string; providerRef?: string}): Promise<AgentProfile> { return (await this.request("/v1/agents", "POST", input)).json(); }
   async getAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id))).json(); }
   async pauseAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id) + "/pause", "POST", {})).json(); }
   async resumeAgent(id: string): Promise<AgentProfile> { return (await this.request(this.agentPath(id) + "/resume", "POST", {})).json(); }

@@ -279,7 +279,7 @@ export function createPidaServer(options: HttpOptions) {
         if (path === "/v1/agents" && req.method === "GET") { json(res, 200, { agents: agents.list(principal), personaSources: agents.listPersonaSources(principal) }); return; }
         if (path === "/v1/agents/overview" && req.method === "GET") { json(res, 200, agents.overview(principal)); return; }
         if (path === "/v1/agents" && req.method === "POST") {
-          const input = await body(req); keys(input, ["name", "role", "persona", "personaSourceId"]);
+          const input = await body(req); keys(input, ["name", "role", "persona", "personaSourceId", "providerRef"]);
           const agent = await agents.register(principal, input as any);
           if (agent.persona) (await options.agentMemory?.(agent.id, principal))?.revisePersona({ expectedRevision: null, text: agent.persona, sourceRefs: ["owner:registration"] });
           json(res, 201, agent); return;

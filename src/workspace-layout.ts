@@ -1,6 +1,6 @@
 /** Client-only view state. References never confer host authority or start work. */
 export type PaneView = "chat" | "activity" | "tools" | "files" | "verification";
-export interface PaneBinding { agentId?: string; jobId?: string; view: PaneView }
+export interface PaneBinding { agentId?: string; sessionId?: string; jobId?: string; view: PaneView }
 export interface WorkPane { kind: "pane"; id: string; binding: PaneBinding }
 export interface WorkSplit { kind: "split"; id: string; axis: "horizontal" | "vertical"; ratio: number; first: WorkNode; second: WorkNode }
 export type WorkNode = WorkPane | WorkSplit;
@@ -28,8 +28,8 @@ export function restoreLayout(value: unknown): WorkLayout {
       const key = identity(n.id);
       if (n.kind === "pane") {
         const b = n.binding;
-        if (!b || !paneViews.includes(b.view) || (b.agentId !== undefined && !validId(b.agentId)) || (b.jobId !== undefined && (!validId(b.jobId) || !b.agentId))) throw Error();
-        return { kind: "pane", id: key, binding: { view: b.view, ...(b.agentId ? { agentId: b.agentId } : {}), ...(b.jobId ? { jobId: b.jobId } : {}) } };
+        if (!b || !paneViews.includes(b.view) || (b.agentId !== undefined && !validId(b.agentId)) || (b.sessionId !== undefined && (!validId(b.sessionId) || !b.agentId)) || (b.jobId !== undefined && (!validId(b.jobId) || !b.agentId))) throw Error();
+        return { kind: "pane", id: key, binding: { view: b.view, ...(b.agentId ? { agentId: b.agentId } : {}), ...(b.sessionId ? { sessionId: b.sessionId } : {}), ...(b.jobId ? { jobId: b.jobId } : {}) } };
       }
       if (n.kind !== "split" || !["horizontal", "vertical"].includes(n.axis) || !Number.isFinite(n.ratio) || n.ratio < .2 || n.ratio > .8) throw Error();
       return { kind: "split", id: key, axis: n.axis, ratio: n.ratio, first: node(n.first, depth + 1), second: node(n.second, depth + 1) };
@@ -80,7 +80,7 @@ export class WorkspaceLayout {
   focus(key: string) { const t = this.owner(key); t.focus = key; this.data.activeTab = t.id; this.onChange(); }
   nextFocus(delta = 1) { const list = this.panes, at = list.findIndex(p => p.id === this.active.focus); this.focus(list[(at + delta + list.length) % list.length]!.id); }
   bind(key: string, binding: PaneBinding) {
-    if (!paneViews.includes(binding.view) || (binding.agentId !== undefined && !validId(binding.agentId)) || (binding.jobId !== undefined && (!validId(binding.jobId) || !binding.agentId))) throw Error("PANE_BINDING_INVALID");
+    if (!paneViews.includes(binding.view) || (binding.agentId !== undefined && !validId(binding.agentId)) || (binding.sessionId !== undefined && (!validId(binding.sessionId) || !binding.agentId)) || (binding.jobId !== undefined && (!validId(binding.jobId) || !binding.agentId))) throw Error("PANE_BINDING_INVALID");
     this.find(key).binding = { ...binding }; this.onChange();
   }
   split(key: string, axis: WorkSplit["axis"]) {

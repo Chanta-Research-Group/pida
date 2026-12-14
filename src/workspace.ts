@@ -7,7 +7,7 @@ import { createProgramRegistry, type ProgramRegistration } from "./program-regis
 import { managedMcpConfigSchema, managedMcpExtension, type ManagedMcpConfig, type ManagedMcpActivation } from "./mcp.js";
 import { activateExtensions, assertBusinessTool, assertExtension, ResourceLifetime, type WorkspaceExtension } from "./extensions.js";
 import { composeTools, compositionInventory, compositionRevision, resolveComposition, type WorkspacePreset, type CompositionInventory, type ToolContribution } from "./composition.js";
-import { createAgentTools, agentToolPermissions } from "./agent-tools.js";
+import { createBatchDelegationTool, createAgentTools, agentToolPermissions } from "./agent-tools.js";
 import { AgentSupervisor, type AgentProfile, type AgentPersonaSourceCatalogue } from "./agent-supervisor.js";
 import type { CollaborationPolicy } from "./collaboration.js";
 import type { CredentialStore } from "@earendil-works/pi-ai";
@@ -59,20 +59,7 @@ import {
 import { createPidaServer, staticTokenAuth } from "./http.js";
 
 const thinkingLevelSchema = Type.Union(thinkingLevels.map(level => Type.Literal(level)));
-const configSchema = Type.Object(
-  {
-    version: Type.Literal(1),
-    preset: Type.Optional(Type.Union([Type.Literal("coding"), Type.Literal("personal"), Type.Literal("headless")])),
-    port: Type.Integer({ minimum: 1, maximum: 65535 }),
-    stateDir: Type.String({ minLength: 1 }),
-    systemPrompt: Type.String({ minLength: 1 }),
-    provider: Type.Union([
-      Type.Object({ kind: Type.Literal("native"), providerId: Type.String({ minLength: 1 }), modelId: Type.String({ minLength: 1 }), apiKeyEnv: Type.String({ pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }), authMode: Type.Optional(Type.Union([Type.Literal("api-key"), Type.Literal("chatgpt")])), thinkingLevel: Type.Optional(thinkingLevelSchema) }, { additionalProperties: false }),
-      Type.Object(
-        { kind: Type.Literal("mock") },
-        { additionalProperties: false },
-      ),
-      Type.Object(
+const endpointSchema = Type.Object(
         {
           kind: Type.Literal("endpoint"),
           api: Type.Union([
@@ -102,8 +89,26 @@ const configSchema = Type.Object(
           }, { additionalProperties: false })),
         },
         { additionalProperties: false },
+      );
+const configSchema = Type.Object(
+  {
+    version: Type.Literal(1),
+    preset: Type.Optional(Type.Union([Type.Literal("coding"), Type.Literal("personal"), Type.Literal("headless")])),
+    port: Type.Integer({ minimum: 1, maximum: 65535 }),
+    stateDir: Type.String({ minLength: 1 }),
+    systemPrompt: Type.String({ minLength: 1 }),
+    provider: Type.Union([
+      Type.Object({ kind: Type.Literal("native"), providerId: Type.String({ minLength: 1 }), modelId: Type.String({ minLength: 1 }), apiKeyEnv: Type.String({ pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }), authMode: Type.Optional(Type.Union([Type.Literal("api-key"), Type.Literal("chatgpt")])), thinkingLevel: Type.Optional(thinkingLevelSchema) }, { additionalProperties: false }),
+      Type.Object(
+        { kind: Type.Literal("mock") },
+        { additionalProperties: false },
       ),
+      endpointSchema,
     ]),
+    agentProviders: Type.Optional(Type.Array(Type.Object({
+      id: Type.String({ pattern: "^[a-z][a-z0-9._-]{0,63}$" }),
+      provider: endpointSchema,
+    }, { additionalProperties: false }), { maxItems: 32 })),
     tools: Type.Object(
       {
         directory: Type.String({ minLength: 1 }),
@@ -123,7 +128,11 @@ const configSchema = Type.Object(
     }, { additionalProperties: false })),
     codemode: Type.Optional(Type.Object({ enabled: Type.Boolean(), tools: Type.Optional(Type.Array(Type.String({ pattern: "^[a-z][a-z0-9_]{0,63}$" }), { maxItems: 64, uniqueItems: true })), maxCalls: Type.Optional(Type.Integer({ minimum: 1, maximum: 64 })), timeoutMs: Type.Optional(Type.Integer({ minimum: 100, maximum: 120000 })), memoryLimitBytes: Type.Optional(Type.Integer({ minimum: 4194304, maximum: 134217728 })), maxOutputChars: Type.Optional(Type.Integer({ minimum: 256, maximum: 24000 })) }, { additionalProperties: false })),
     skills: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 16, uniqueItems: true })),
-    agents: Type.Optional(Type.Object({ enabled: Type.Boolean(), maxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })) }, { additionalProperties: false })),
+    agents: Type.Optional(Type.Object({ enabled: Type.Boolean(),
+      team: Type.Optional(Type.Object({
+        lead: Type.String({ minLength: 1, maxLength: 128 }),
+        workers: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 1, maxItems: 16, uniqueItems: true }),
+      }, { additionalProperties: false })), maxConcurrent: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })) }, { additionalProperties: false })),
     acceptanceChecks: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^[a-z][a-z0-9_-]{0,63}$" }), kind: Type.Union([Type.Literal("file-contains"), Type.Literal("json-equals")]), path: Type.String({ minLength: 1, maxLength: 240 }), expected: Type.String({ minLength: 1, maxLength: 16000 }), required: Type.Boolean() }, { additionalProperties: false }), { maxItems: 32 })),
     codingPacks: Type.Optional(Type.Array(Type.Union([Type.Literal("debugging"), Type.Literal("verification"), Type.Literal("pix")]), { uniqueItems: true })),
     browserChecks: Type.Optional(Type.Boolean()),
@@ -151,6 +160,7 @@ export interface WorkspaceConfig {
     | { kind: "mock" }
     | NativeProviderConfig
     | ({ kind: "endpoint" } & Omit<EndpointConfig, "id">);
+  agentProviders?: { id: string; provider: { kind: "endpoint" } & Omit<EndpointConfig, "id"> }[];
   tools: { directory: string; enabled: string[] };
   programs?: ProgramRegistration[];
   providerConnector?: ProviderConnectorConfig;
@@ -161,7 +171,7 @@ export interface WorkspaceConfig {
   };
   codemode?: CodemodeConfig;
   skills?: string[];
-  agents?: { enabled: boolean; maxConcurrent?: number };
+  agents?: { enabled: boolean; maxConcurrent?: number; team?: { lead: string; workers: string[] } };
   acceptanceChecks?: LocalCriterion[];
   codingPacks?: string[];
   browserChecks?: boolean;
@@ -218,6 +228,16 @@ export function validateConfig(
     throw new Error(
       "Invalid pida.config.json. See docs/WORKSPACE.md for the configuration contract.",
     );
+  const team = config.agents?.team;
+  if (team && (!config.agents?.enabled || team.workers.includes(team.lead) ||
+      [team.lead, ...team.workers].some(id => !id.trim() || id !== id.trim())))
+    throw Error("AGENT_TEAM_INVALID");
+  const ids = new Set<string>();
+  for (const entry of config.agentProviders ?? []) {
+    if (ids.has(entry.id) || config.providerConnector) throw Error("AGENT_PROVIDER_INVALID");
+    ids.add(entry.id);
+    endpointProvider({ id: entry.id, ...entry.provider });
+  }
   inside(root, config.stateDir);
   inside(root, config.tools.directory);
   if (config.acceptanceChecks && !validCriteria(config.acceptanceChecks)) throw new Error("ACCEPTANCE_CRITERIA_INVALID");
@@ -581,11 +601,23 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
       return () => { projectBusy = false; };
     } : undefined;
     let connectorManifest: Awaited<ReturnType<typeof loadProviderConnector>>["manifest"] | undefined;
+    const routes = (config.agentProviders ?? []).map(({id, provider}) => ({
+      id, model: provider.modelId, revision: compositionRevision(provider),
+    }));
+    function selectConfig(profile?: AgentProfile): WorkspaceConfig {
+      const current = activeConfig();
+      if (!profile?.providerRef) return current;
+      const route = current.agentProviders?.find(r => r.id === profile.providerRef);
+      if (!route || current.providerConnector || compositionRevision(route.provider) !== profile.providerRevision)
+        throw new PidaError("AGENT_PROVIDER_CHANGED", 409);
+      return { ...current, provider: route.provider };
+    }
     const buildRuntime = async (profile?: AgentProfile, context?: { signal: AbortSignal }): Promise<PidaRuntime> => {
       const owner = new ResourceLifetime(context?.signal ?? lifetime.controller.signal), target = profile ? "agent" : "main", agentId = profile?.id ?? "main";
       try {
         owner.controller.signal.throwIfAborted();
-        const selected = activeConfig(), selectedEnv = providerEnvironment(root, selected);
+        const selected = selectConfig(profile);
+        const selectedEnv = profile?.providerRef ? workspaceEnvironment(root) : providerEnvironment(root, selected);
         const connector = selected.providerConnector ? await loadProviderConnector(root, selected.providerConnector, selectedEnv) : undefined;
         if (!profile) connectorManifest = connector?.manifest;
         const provider = connector?.provider ?? (selected.provider.kind === "mock" ? mockProvider : selected.provider.kind === "native"
@@ -633,7 +665,11 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
             execute: (args: any, context: import("./runtime.js").ToolContext) => memoryTools(memory(agentId, context.principal.id)).find(selected => selected.name === tool.name)!.execute(args, context),
           })) }] : []),
           ...(profile ? [
-            { source: "agents", scope: "agent" as const, tools: createAgentTools(agents!, profile.id) },
+            { source: "agents", scope: "agent" as const, tools: [
+              ...createAgentTools(agents!, profile.id),
+              ...(config.agents?.team?.lead === profile.id
+                ? [createBatchDelegationTool(agents!, profile.id, config.agents.team.workers)] : []),
+            ] },
           ] : []),
         ];
         const evidenceLimits = [
@@ -720,7 +756,8 @@ export async function createWorkspace(directory: string, options: CreateWorkspac
         return agentWorkbench(profile.id).captureFiles(requestPrincipal);
       } },
       personaSources,
-      runtimeKey: () => revisionOf(activeConfig()),
+      providerRoutes: routes,
+      runtimeKey: profile => revisionOf(selectConfig(profile)),
       workspaceKey: profile => sharedWorkspaceKey ?? profile.id,
       resolvePrincipal: id => id === principal.id ? structuredClone(principal) : undefined,
       createRuntime: buildRuntime,
