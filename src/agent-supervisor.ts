@@ -544,6 +544,16 @@ export class AgentSupervisor {
     if (this.active.size >= this.maxConcurrent) return "capacity";
     return "ready";
   }
+  rename(agentId:string,principal:Principal,name:string,expectedName:string) {
+    this.usable();
+    const agent=this.owned(agentId,principal);
+    if(!validText(name,100)||!name.trim())denied("AGENT_PROFILE_INVALID");
+    if(agent.name!==expectedName)denied("SETTINGS_CONFLICT",409);
+    agent.name=name.trim();
+    agent.updatedAt=now();
+    this.persist();
+    return copy(agent);
+  }
   get(agentId: string, principal: Principal): AgentProfile { return copy(this.owned(agentId, principal)); }
   jobs(agentId: string, principal: Principal): AgentJob[] { this.owned(agentId, principal); return this.state.jobs.filter(j => j.agentId === agentId).map(copy); }
   getJob(jobId: string, principal: Principal): AgentJob { return copy(this.ownedJob(jobId, principal)); }

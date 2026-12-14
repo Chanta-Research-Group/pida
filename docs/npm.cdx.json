@@ -19,13 +19,13 @@
       }
     ],
     "component": {
-      "bom-ref": "pida-core@0.8.18-standalone.1",
+      "bom-ref": "pida-core@0.8.19-standalone.1",
       "type": "library",
       "name": "pida-core",
-      "version": "0.8.18-standalone.1",
+      "version": "0.8.19-standalone.1",
       "scope": "required",
       "description": "Embedded Pi runtime with authorized business tools and a session HTTP API",
-      "purl": "pkg:npm/pida-core@0.8.18-standalone.1",
+      "purl": "pkg:npm/pida-core@0.8.19-standalone.1",
       "properties": [
         {
           "name": "cdx:npm:package:private",
@@ -4379,7 +4379,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pida-core@0.8.18-standalone.1",
+      "ref": "pida-core@0.8.19-standalone.1",
       "dependsOn": [
         "@earendil-works/pi-ai@1.2.0",
         "@earendil-works/pi-codemode@1.2.0",

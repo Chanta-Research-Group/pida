@@ -88,3 +88,25 @@ test('F3 registration accepts the default and an explicit model route',async t=>
     assert.equal(calls[index].providerRef,index?'cpu':undefined);
   }
 });
+
+test("Ctrl+K settings can configure an API without consuming the active pane draft",async t=>{
+  const client={
+    async getAgentOverview(){return {scopeId:"test",maxConcurrent:2,personaSources:{defaultSourceId:"local",sources:[]},agents:[]};},
+    async preferences(){return {routes:[],resources:[],concurrency:3};},
+    async getProviderSettings(){return {provider:{kind:"mock"}};},
+  };
+  const c=new AgentWorkspaceController(client,{pollMs:0});await c.start();
+  const terminal=new TerminalFixture(),v=createAgentTui(c,{terminal,workspace:"test",color:false});
+  t.after(()=>{v.stop();c.close();});v.start();
+  const screen=()=>v.getScreenLines().map(stripTerminalSequences).join("\n");
+  const key=async k=>{terminal.input(k);await delay(30);};
+  await key("\x0b");await until(()=>screen().includes("API 연결 추가"));
+  await key("\r");await until(()=>screen().includes("llama.cpp"));
+  await key("\r");await until(()=>screen().includes("서버 주소"));
+  await key("\x1b[B");await key("\x1b[B");await key("\r");await key("\x1b[B");await key("\r");
+  await until(()=>screen().includes("API 키"));
+  await key("test-secret");
+  assert.doesNotMatch(screen(),/test-secret/);
+  await key("\x1b");await key("\x1b");await key("\x1b");
+  assert.doesNotMatch(screen(),/API 연결 추가/);
+});

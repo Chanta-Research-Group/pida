@@ -1,6 +1,6 @@
 {
   "name": "pida-core",
-  "version": "0.8.18-standalone.1",
+  "version": "0.8.19-standalone.1",
   "description": "Embedded Pi runtime with authorized business tools and a session HTTP API",
   "scripts": {
     "build": "node scripts/task.mjs build",
@@ -63,6 +63,8 @@
     "scripts/task.mjs",
     "docs/SESSION-PROVIDERS.md",
     "docs/COMMANDS.md",
+    "docs/OPERATOR-SETTINGS.ko.md",
+    "docs/SESSION-PANES.md",
     "packs",
     "scripts/pix-worker.py",
     "fixtures/execution-policy/profiles-v1.json",

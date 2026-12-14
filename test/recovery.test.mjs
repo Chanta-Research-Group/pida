@@ -36,7 +36,9 @@ test('manual compaction and handoff retain recent requirements and enforce owner
   const next = await runtime.compactSession(id, owner, true);
   assert.notEqual(next.sessionId, id);
   assert.ok(runtime.listSessions(owner).some(s => s.sessionId === id));
-  f.setResponses([context => { assert.match(JSON.stringify(context.messages), /sidebar/); return answer('Continuing.'); }]);
+  f.setResponses([context => { assert.match(JSON.stringify(context.messages), /sidebar/);
+    assert.doesNotMatch(JSON.stringify(context.messages), /toolsAdded/);
+    return answer('Continuing.'); }]);
   // New sessions use the same faux provider handle, so the request exposes transferred context.
   assert.equal((await runtime.run(next.sessionId, owner, 'Continue')).text, 'Continuing.');
 });

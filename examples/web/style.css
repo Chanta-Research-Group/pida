@@ -1657,3 +1657,24 @@ body[data-mode=fleet] #toggle-sessions,body[data-mode=fleet] #toggle-inspector{d
 .fleet-pane form{display:flex;gap:5px;flex-wrap:wrap;padding:6px;border-top:1px solid var(--line)}.fleet-pane form textarea{flex-basis:100%;width:100%;font-size:12px;padding:6px;resize:none;min-height:45px;max-height:100px}.fleet-pane form button{font-size:12px;padding:3px 6px}
 .fleet-view dialog{max-width:520px;width:90%;background:var(--surface);color:var(--ink);border:1px solid var(--line)}.fleet-view dialog input,.fleet-view dialog textarea,.fleet-view dialog select{width:100%;margin:6px 0 12px}.fleet-view dialog button{margin-right:8px}
 @media(max-width:760px){body[data-connected=true][data-mode=fleet] .app-shell{height:100dvh;min-height:650px;overflow:hidden}.fleet-toolbar{gap:4px}.fleet-hint{font-size:12px}.fleet-toolbar select{max-width:130px}.fleet-stage{min-height:260px}}
+
+dialog.ops-dialog {
+  width:min(580px,95vw);
+  max-height:86dvh;
+  overflow:auto;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  padding:clamp(14px,3vw,24px);
+}
+.ops-dialog::backdrop { background:rgba(0,5,2,.78) }
+.ops-dialog header,.ops-dialog form { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:12px }
+.ops-dialog header h2 { font-size:17px; margin:0; overflow-wrap:anywhere }
+.ops-dialog header button { flex:none }
+.ops-dialog input { flex:1; min-width:0; width:100%; padding:9px 12px }
+.ops-note { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); margin:8px 0 16px; border-left:2px solid var(--line); padding:3px 10px }
+.ops-list { display:grid; gap:4px; margin-top:10px }
+.ops-list button:not([hidden]) { display:flex; gap:6px 16px; flex-wrap:wrap; justify-content:space-between; text-align:left; padding:10px 12px; min-height:42px; height:auto; white-space:normal; overflow-wrap:anywhere; border-color:var(--line-faint); background:transparent }
+.ops-list button:hover,.ops-list button:focus-visible { border-color:var(--line); background:var(--raised) }
+.ops-list span { color:var(--muted); font-size:12px }
+@media(max-width:680px){.app-bar:has(#manage-workspace) .app-actions{flex-wrap:wrap;gap:4px}.app-bar #manage-workspace{font-size:12px;padding:4px 7px}}

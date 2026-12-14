@@ -254,3 +254,11 @@ test("a user module executes through Pi after approval and still requires its ow
     "TOOL_FORBIDDEN",
   );
 });
+
+test("generated example loads in a workspace outside the package tree", async t => {
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(join(tmpdir(), "pida external 한글 "));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  initWorkspace(dir);
+  assert.deepEqual((await loadWorkspaceTools(dir)).map(tool => tool.name), ["get_lot_status"]);
+});

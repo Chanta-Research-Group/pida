@@ -141,3 +141,48 @@ done
     assert.match(raw, /\x1b\[\?1049l/);
   },
 );
+
+test("shell starts independent terminals and routes bare commands without a server", {
+  skip: !native || process.platform === "win32",
+  timeout: 18000,
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "shell test-"));
+  writeFileSync(join(root, "pwsh"), '#!/bin/sh\ntest "$1" = -NoLogo || exit 1\necho $$ >> shells\nexec /bin/sh -i\n', { mode: 0o700 });
+  for (const name of ["opencode", "omp"])
+    writeFileSync(join(root, name), `#!/bin/sh
+echo ready >> ${name}.log
+while read -r line; do echo "$line" >> ${name}.log; done
+`, { mode: 0o700 });
+  const app = native.spawn(process.execPath, [resolve("dist/cli.js"), "shell", root], {
+    cwd: root, cols: 115, rows: 34,
+    env: { ...process.env, PATH: root + ":" + process.env.PATH, TERM: "xterm-256color" },
+  });
+  let raw = "", exit;
+  app.onData(s => (raw += s));
+  app.onExit(e => (exit = e));
+  t.after(() => {
+    if (!exit) app.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const file = name => existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "";
+  async function until(f) {
+    for (let i = 0; i < 160; i++) {
+      if (f()) return;
+      await wait(40);
+    }
+    assert.fail(JSON.stringify(raw.slice(-700)));
+  }
+  await until(() => file("shells"));
+  app.write("opencode\r");
+  await until(() => file("opencode.log"));
+  app.write("\x07n");
+  await until(() => new Set(file("shells").trim().split("\n")).size === 2);
+  app.write("omp\r");
+  await until(() => file("omp.log"));
+  app.write("second\r\x071first\r");
+  await until(() => file("opencode.log") === "ready\nfirst\n" && file("omp.log") === "ready\nsecond\n");
+  assert.equal(existsSync(join(root, "pida.config.json")), false);
+  app.write("\x07qy");
+  await until(() => exit);
+  assert.equal(exit.exitCode, 0);
+});

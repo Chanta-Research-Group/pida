@@ -1,10 +1,14 @@
-# pida-core 0.8.18-standalone.1
+# pida-core 0.8.19-standalone.1
+
+[시작 메뉴와 API 연결 설정](docs/OPERATOR-SETTINGS.ko.md) · Windows에서 `pida-menu.cmd` 실행 → Web UI 또는 TUI 선택 → **설정 및 운영** (Ctrl+K)
 
 Pi 기반의 독립형 에이전트 실행 환경입니다. 기본 설정은 모의 모델과 pida의 로컬 메모리를 사용합니다. 세션, HTTP API, CLI, 웹 UI, 워크벤치, 권한 검사, 실행 이력과 명시적으로 등록한 도구를 지원합니다.
 
 [CLI 명령어와 문법](docs/COMMANDS.md)
 
 ## 외부 CLI 패널
+
+Windows에서 `.\pida-shell.cmd` 실행 → `opencode` 입력 → Ctrl+G 다음 n → `omp` 입력. 최대 네 개의 독립 PowerShell을 연다. 외부 도구는 PATH에 설치해야 한다. 다른 폴더는 빌드 후 `node dist/cli.js shell D:\repo`로 연다.
 
 `pida tui ./repo --panes --agents opencode,pi,omp`로 세 프로그램을 한 화면에 연다.
 Ctrl+G 다음에 숫자를 눌러 전환하고 z로 확대한다. [설치와 단축키](docs/COMMANDS.md)를 참고한다.
@@ -24,7 +28,7 @@ Ctrl+G 다음에 숫자를 눌러 전환하고 z로 확대한다. [설치와 단
 Git 번들을 받은 경우 파일이 있는 디렉터리에서 다음 명령으로 새 저장소를 만듭니다. 번들 복제 후 origin은 로컬 파일을 가리킵니다. 원격을 제거한 뒤 사내에 생성한 빈 저장소를 연결할 수 있습니다. ZIP으로 받은 경우 압축을 풀고 소스 루트에서 시작합니다.
 
 ```powershell
-git clone ./pida-0.8.18-standalone.1.bundle pida-standalone
+git clone ./pida-0.8.19-standalone.1.bundle pida-standalone
 cd pida-standalone
 git remote remove origin
 git rev-list --all --count
@@ -58,3 +62,16 @@ node dist/cli.js start ./my-agent --open
 - 검증 명령은 제거한 연결의 재유입, 필수 고지와 PIX 예제 해시, 잠금 파일과 SBOM 및 설치 패키지의 버전과 선언 라이선스를 검사합니다. 라이선스 분류는 공개된 메타데이터에 근거합니다. 사내 반입 승인은 조직의 별도 절차에 따릅니다.
 
 [검증 결과와 미실행 항목](docs/VERIFICATION.ko.md)
+
+
+## PIX 0.5.2 integration
+
+Batch, OCEL and profile workers require [this exact PIX snapshot](https://github.com/Chanta-Research-Group/PIX/commit/4d2ce87e78ae10e9bd9206d65a07961249162498).
+Use a separate clean checkout with original line endings (Windows: clone with
+`git -c core.autocrlf=false clone --no-checkout`, then check out that commit
+with the same option). Keep Python caches outside it. Select the same commit
+and source digest `eb6df524cb4cd42f8729a5ddfe84a59d4e5084f83006e8a914155c2065f806dd` in the host.
+Run `PIDA_TEST_PIX_SOURCE=/absolute/path/to/PIX node --test test/pix-ocel-native.test.mjs`
+after building. For exported runtime OCEL, use PIX
+`OCDFGSpec(("Task",), tie_policy="source_sequence")` for equal point timestamps.
+Run-local counters cannot order two simultaneous runs.

@@ -29,9 +29,11 @@ const help = `Pida — reusable local agent workspace
   pida harness new PROFILE                                Start external analysis from stdin
   pida harness resume PROFILE REF                         Continue external analysis from stdin
   pida init [directory]                                   Create config, private .env and sample tool
+  pida menu [directory]                                   Choose Web, TUI, server or diagnostics
   pida setup [directory] [--no-open]                      Initialize and open easy model setup
   pida configure [directory] [--terminal | --no-open]     Configure the model provider
   pida start [directory] [--open]                         Serve web UI and API with saved conversations
+  pida shell [directory]                                 Open independent PowerShell panes
   pida tui [directory] --panes [--agents LIST]            Open interactive CLI panes
   pida tui [directory] [--main] [--session ID | --new]    Open multi-agent or main workspace UI
   pida open [directory]                                   Open the UI with local authentication
@@ -247,16 +249,52 @@ async function startWorkspace(
   );
   if (open)
     await openBrowser(directory, setup).catch((e) => console.error(e.message));
+  return true;
 }
 
-async function main() {
-  const [command = "help", ...args] = process.argv.slice(2);
+async function launchMenu(directory: string) {
+  if (!stdin.isTTY || !stdout.isTTY) throw Error("대화형 터미널에서 pida menu를 실행하세요.");
+  const rl = createInterface({ input: stdin, output: stdout });
+  let action: string;
+  try {
+    console.log("\nPida  ·  시작 메뉴");
+    const input = (await rl.question(`작업공간 [${directory}]  › `)).trim();
+    if (input) directory = resolve(input.replace(/^"(.*)"$/, "$1"));
+    console.log(existsSync(join(directory, "pida.config.json")) ? "기존 작업공간" : "새 작업공간 · 시작할 때 초기화합니다.");
+    console.log("1  Web UI      2  멀티 TUI      3  기본 대화 TUI\n4  서버만      5  상태 점검     6  PowerShell (기존 폴더)     0  종료");
+    do { action = (await rl.question("선택 [1]  › ")).trim() || "1"; } while (!/^[0-6]$/.test(action));
+  } finally { rl.close(); }
+  if (action === "0") return;
+  if (action === "6") return main(["shell", directory]);
+  if (action === "5") return main(["doctor", directory]);
+  if (!existsSync(join(directory, "pida.config.json"))) initWorkspace(directory);
+  const started = await startWorkspace(directory, action === "1", false);
+  if (action === "2" || action === "3") {
+    try {
+      await main(["tui", directory, ...(action === "3" ? ["--main"] : [])]);
+    } finally {
+      if (started) console.log("이 창에서 서버가 계속 실행됩니다. 서버 종료는 Ctrl+C입니다.");
+    }
+  }
+}
+
+async function main(argv = process.argv.slice(2)): Promise<void> {
+  const [command = "help", ...args] = argv;
   if (["help", "--help", "-h"].includes(command)) {
     console.log(help);
     return;
   }
   const directory = resolve(args.find((a) => !a.startsWith("--")) ?? ".");
   switch (command) {
+    case "shell": {
+      if (args.length > 1 || args[0]?.startsWith("-")) throw Error("Use pida shell [directory]");
+      const { runPanes } = await import("./cli-panes.js");
+      await runPanes([directory, "--panes", "--agents", "powershell"]);
+      return;
+    }
+    case "menu":
+      if (args.length > 1 || args[0]?.startsWith("--")) throw Error("Use pida menu [directory]");
+      return launchMenu(args.length ? directory : resolve("my-agent"));
     case "dual": {
       if (args.length < 2 || args.length > 3 || args.some(a => !a || a.startsWith("-")) || stdin.isTTY)
         throw Error("Usage: pida dual CPU_ID NPU_ID [directory] < task.json");
